@@ -2,24 +2,17 @@
 // versioning story for increment 1 (LLD §15.4 wants expand-contract
 // migrations with tooling to match) — this just needs to get the DDL in
 // db/migrations/*.sql onto a fresh Postgres in order, once each.
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
+import { loadEnv } from "@uacp/shared";
 
 const { Client } = pg;
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
-// Same local-only .env loading as vitest.setup.ts — CI sets DATABASE_URL
-// directly, this is purely a local-dev convenience.
-if (existsSync(join(__dirname, "..", ".env"))) {
-  try {
-    process.loadEnvFile(join(__dirname, "..", ".env"));
-  } catch {
-    // ignore — fall back to whatever is already in the environment
-  }
-}
+loadEnv(__dirname);
 const migrationsDir = join(__dirname, "migrations");
 
 async function ensureMigrationsTable(client: pg.Client): Promise<void> {

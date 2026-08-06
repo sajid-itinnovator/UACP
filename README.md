@@ -19,9 +19,10 @@ here.
 
 ## Status
 
-Sprint 0 (setup) of the demo plan is in progress: repo scaffold, Postgres
-schema, and the evidence hash-chain skeleton exist and are tested. Sprint 1
-(registry, discovery, identity correlation) is next.
+Sprint 0 (setup) and Sprint 1 (registry, discovery, identity correlation) of
+the demo plan are done — narrative steps 1-4 (cold start, shadow yield,
+ownership, cross-platform identity correlation) run end to end against the
+three simulated adapters. Sprint 2 (policy, evidence, telemetry) is next.
 
 ## Getting started
 
@@ -33,19 +34,39 @@ in `.env.example`).
 npm install
 cp .env.example .env      # adjust DATABASE_URL if not using the defaults
 npm run migrate           # applies db/migrations/*.sql, idempotent
-npm test                  # unit tests, including the evidence hash-chain suite
+npm test                  # full suite, including hash-chain and reconciliation tests
 npm run lint
 npm run typecheck
+```
+
+## Running the narrative
+
+With the database migrated, this walks through demo narrative steps 1-4
+(see `docs/DEMO_DEVELOPMENT_PLAN.md` §6):
+
+```bash
+# 1-2: cold start + discovery across all three simulated platforms
+npm run discover --workspace=services/registry
+
+# 4: see the queued cross-platform identity match, then confirm it
+npm run pending-links --workspace=services/registry
+npm run pending-links --workspace=services/registry -- confirm <pendingLinkId> <yourName>
+
+# 3: assign an owner to an UNOWNED entry (find one via psql or the pending-links output)
+npm run set-owner --workspace=services/registry -- <entryId> <ownerEmail>
 ```
 
 ## Repository layout
 
 ```
-db/migrations/     Postgres DDL (LLD §3.1–3.3), applied in order by db/migrate.ts
-packages/shared/    Canonical enums (LLD Appendix A) and the Postgres pool
-packages/evidence/  Hash-chain append/verify (LLD §7.1) — the tamper-evidence core
-services/           Registry, Identity Correlation, Policy, Evidence, Telemetry (Sprint 1+)
-adapters/           Simulated Bedrock/Foundry/Copilot Studio adapters (Sprint 1+)
-console/            Read-only console (Sprint 3)
-docs/               Design and planning documents
+db/migrations/            Postgres DDL (LLD §3.1–3.3, plus a few documented gap-fills), applied by db/migrate.ts
+packages/shared/           Canonical enums (LLD Appendix A), Postgres pool, UUIDv7, .env loading
+packages/evidence/         Hash-chain append/verify (LLD §7.1) — the tamper-evidence core
+packages/adapter-framework/ The PlatformAdapter contract (LLD §4.1) all adapters implement
+packages/identity-correlation/ Heuristic matching (LLD §6.1) and principal_link/pending_link persistence
+adapters/                  Simulated Bedrock/Foundry/Copilot Studio adapters, fixture-driven
+services/registry/         Reconciliation (LLD §5.2), lifecycle state machine (LLD §5.3), CLI scripts
+services/                  Policy, Evidence, Telemetry services land here in Sprint 2+
+console/                   Read-only console (Sprint 3)
+docs/                      Design and planning documents
 ```

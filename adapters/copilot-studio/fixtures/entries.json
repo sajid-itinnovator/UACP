@@ -1,0 +1,110 @@
+[
+  {
+    "kind": "AGENT",
+    "displayName": "Expense Helper Bot",
+    "stableId": "env-prod/bot-0001",
+    "ownerHint": "bob@acme.example",
+    "dataClasses": ["FINANCIAL"],
+    "resourceRefs": [],
+    "firstSeenAt": "2026-06-01T09:00:00.000Z"
+  },
+  {
+    "kind": "AGENT",
+    "displayName": "IT Helpdesk Copilot",
+    "stableId": "env-prod/bot-0002",
+    "ownerHint": null,
+    "dataClasses": [],
+    "resourceRefs": [],
+    "firstSeenAt": "2026-05-20T10:00:00.000Z"
+  },
+  {
+    "kind": "AGENT",
+    "displayName": "Marketing Content Ideas",
+    "stableId": "env-marketing/bot-0003",
+    "ownerHint": "carol@acme.example",
+    "dataClasses": [],
+    "resourceRefs": [],
+    "firstSeenAt": "2026-04-15T11:00:00.000Z"
+  },
+  {
+    "kind": "AGENT",
+    "displayName": "Sales Pitch Assistant",
+    "stableId": "env-sales/bot-0004",
+    "ownerHint": null,
+    "dataClasses": [],
+    "resourceRefs": [],
+    "firstSeenAt": "2026-07-05T08:00:00.000Z"
+  },
+  {
+    "kind": "AGENT",
+    "displayName": "Customer FAQ Bot",
+    "stableId": "env-prod/bot-0005",
+    "ownerHint": "alice@acme.example",
+    "dataClasses": ["CUSTOMER_PII"],
+    "resourceRefs": [],
+    "firstSeenAt": "2026-06-10T09:00:00.000Z"
+  },
+  {
+    "kind": "TOOL",
+    "displayName": "SAP Lookup Connector",
+    "stableId": "env-finance/tool-0006",
+    "ownerHint": "bob@acme.example",
+    "dataClasses": ["FINANCIAL"],
+    "resourceRefs": [],
+    "firstSeenAt": "2026-03-01T13:00:00.000Z"
+  },
+  {
+    "kind": "AGENT",
+    "displayName": "Random Employee Prototype",
+    "stableId": "env-default/bot-0007",
+    "ownerHint": null,
+    "dataClasses": [],
+    "resourceRefs": [],
+    "firstSeenAt": "2026-07-22T15:00:00.000Z"
+  },
+  {
+    "kind": "AGENT",
+    "displayName": "Facilities Request Bot",
+    "stableId": "env-prod/bot-0008",
+    "ownerHint": "carol@acme.example",
+    "dataClasses": [],
+    "resourceRefs": [],
+    "firstSeenAt": "2026-02-10T09:00:00.000Z"
+  },
+  {
+    "kind": "AGENT",
+    "displayName": "Legal Intake Assistant",
+    "stableId": "env-legal/bot-0009",
+    "ownerHint": "alice@acme.example",
+    "dataClasses": ["LEGAL"],
+    "resourceRefs": [],
+    "firstSeenAt": "2026-05-28T10:00:00.000Z"
+  },
+  {
+    "kind": "AGENT",
+    "displayName": "Weekend Hack Bot",
+    "stableId": "env-default/bot-0010",
+    "ownerHint": null,
+    "dataClasses": [],
+    "resourceRefs": [],
+    "firstSeenAt": "2026-07-30T22:00:00.000Z"
+  },
+  {
+    "kind": "TOOL",
+    "displayName": "Teams Notification Sender",
+    "stableId": "env-prod/tool-0011",
+    "ownerHint": "bob@acme.example",
+    "dataClasses": [],
+    "resourceRefs": [],
+    "firstSeenAt": "2026-01-05T08:00:00.000Z"
+  },
+  {
+    "kind": "AGENT",
+    "displayName": "Duplicate Test Bot",
+    "stableId": "env-default/bot-0012",
+    "ownerHint": null,
+    "dataClasses": [],
+    "resourceRefs": [],
+    "firstSeenAt": "2026-06-18T12:00:00.000Z"
+  }
+]

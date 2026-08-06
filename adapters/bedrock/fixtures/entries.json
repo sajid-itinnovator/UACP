@@ -1,0 +1,128 @@
+[
+  {
+    "kind": "AGENT",
+    "displayName": "claims-triage-agent",
+    "stableId": "arn:aws:bedrock:us-east-1:123456789012:agent/CLAIMSTRIAGE01",
+    "ownerHint": "alice@acme.example",
+    "dataClasses": ["CUSTOMER_PII"],
+    "resourceRefs": ["tool:policy-doc-search", "datasource:crm"],
+    "firstSeenAt": "2026-07-20T09:00:00.000Z"
+  },
+  {
+    "kind": "AGENT",
+    "displayName": "invoice-summarizer",
+    "stableId": "arn:aws:bedrock:us-east-1:123456789012:agent/INVOICESUM02",
+    "ownerHint": "bob@acme.example",
+    "dataClasses": [],
+    "resourceRefs": ["tool:invoice-lookup"],
+    "firstSeenAt": "2026-06-15T10:30:00.000Z"
+  },
+  {
+    "kind": "AGENT",
+    "displayName": "sandbox-echo-bot",
+    "stableId": "arn:aws:bedrock:us-east-1:123456789012:agent/SANDBOXECHO03",
+    "ownerHint": null,
+    "dataClasses": [],
+    "resourceRefs": [],
+    "firstSeenAt": "2026-07-01T08:00:00.000Z"
+  },
+  {
+    "kind": "TOOL",
+    "displayName": "policy-doc-search",
+    "stableId": "arn:aws:bedrock:us-east-1:123456789012:tool/POLICYDOCSEARCH",
+    "ownerHint": "alice@acme.example",
+    "dataClasses": [],
+    "resourceRefs": [],
+    "firstSeenAt": "2026-05-10T12:00:00.000Z"
+  },
+  {
+    "kind": "TOOL",
+    "displayName": "customer-lookup",
+    "stableId": "arn:aws:bedrock:us-east-1:123456789012:tool/CUSTLOOKUP",
+    "ownerHint": "carol@acme.example",
+    "dataClasses": ["CUSTOMER_PII"],
+    "resourceRefs": [],
+    "firstSeenAt": "2026-04-22T09:15:00.000Z"
+  },
+  {
+    "kind": "MCP_SERVER",
+    "displayName": "internal-crm-mcp",
+    "stableId": "arn:aws:bedrock:us-east-1:123456789012:mcp/CRMMCP01",
+    "ownerHint": "bob@acme.example",
+    "dataClasses": ["CUSTOMER_PII"],
+    "resourceRefs": [],
+    "firstSeenAt": "2026-03-11T15:45:00.000Z"
+  },
+  {
+    "kind": "MODEL",
+    "displayName": "claude-sonnet-5-bedrock",
+    "stableId": "arn:aws:bedrock:us-east-1:123456789012:model/CLAUDESONNET5",
+    "ownerHint": null,
+    "dataClasses": [],
+    "resourceRefs": [],
+    "firstSeenAt": "2026-02-01T00:00:00.000Z"
+  },
+  {
+    "kind": "AGENT",
+    "displayName": "fraud-detection-agent",
+    "stableId": "arn:aws:bedrock:us-east-1:123456789012:agent/FRAUDDET04",
+    "ownerHint": "carol@acme.example",
+    "dataClasses": ["CUSTOMER_PII", "FINANCIAL"],
+    "resourceRefs": ["tool:customer-lookup"],
+    "firstSeenAt": "2026-07-18T11:00:00.000Z"
+  },
+  {
+    "kind": "AGENT",
+    "displayName": "onboarding-helper",
+    "stableId": "arn:aws:bedrock:us-east-1:123456789012:agent/ONBOARD05",
+    "ownerHint": null,
+    "dataClasses": [],
+    "resourceRefs": [],
+    "firstSeenAt": "2026-06-30T13:00:00.000Z"
+  },
+  {
+    "kind": "SKILL",
+    "displayName": "pii-redaction-skill",
+    "stableId": "arn:aws:bedrock:us-east-1:123456789012:skill/PIIREDACT",
+    "ownerHint": "alice@acme.example",
+    "dataClasses": ["CUSTOMER_PII"],
+    "resourceRefs": [],
+    "firstSeenAt": "2026-05-05T09:00:00.000Z"
+  },
+  {
+    "kind": "AGENT",
+    "displayName": "release-notes-bot",
+    "stableId": "arn:aws:bedrock:us-east-1:123456789012:agent/RELEASENOTES06",
+    "ownerHint": "bob@acme.example",
+    "dataClasses": [],
+    "resourceRefs": [],
+    "firstSeenAt": "2026-01-15T08:30:00.000Z"
+  },
+  {
+    "kind": "TOOL",
+    "displayName": "ticket-creator",
+    "stableId": "arn:aws:bedrock:us-east-1:123456789012:tool/TICKETCREATE",
+    "ownerHint": null,
+    "dataClasses": [],
+    "resourceRefs": [],
+    "firstSeenAt": "2026-06-01T10:00:00.000Z"
+  },
+  {
+    "kind": "AGENT",
+    "displayName": "legacy-migration-bot",
+    "stableId": "arn:aws:bedrock:us-east-1:123456789012:agent/LEGACYMIG07",
+    "ownerHint": "carol@acme.example",
+    "dataClasses": [],
+    "resourceRefs": [],
+    "firstSeenAt": "2025-11-01T00:00:00.000Z"
+  },
+  {
+    "kind": "PROMPT_TEMPLATE",
+    "displayName": "support-reply-template",
+    "stableId": "arn:aws:bedrock:us-east-1:123456789012:prompt/SUPPORTREPLY",
+    "ownerHint": "alice@acme.example",
+    "dataClasses": [],
+    "resourceRefs": [],
+    "firstSeenAt": "2026-04-01T14:00:00.000Z"
+  }
+]

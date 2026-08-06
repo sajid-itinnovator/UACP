@@ -14,8 +14,9 @@ not arrive before week 5.
 This plan is for something that can start today, without waiting on any of
 that: a **demo** that proves the architecture and the value proposition —
 registry, discovery, identity correlation, policy distribution, enforcement,
-and evidence — end to end, against simulated platforms instead of real
-tenants. It is the fastest path to a working system that steering,
+evidence, and telemetry/observability — end to end, against simulated
+platforms instead of real tenants. It is the fastest path to a working
+system that steering,
 compliance, and security can actually see, and it de-risks increment 1 by
 building and testing the hard parts (the adapter contract, the reconciliation
 algorithm, the hash chain, the policy compiler) before real credentials are
@@ -48,6 +49,10 @@ done for increment 1, scaled to what fixtures can honestly demonstrate:
 6. The coverage view is generated from adapter `capabilities()` intersected
    with each policy's `LossReport`, contains no blank cells, and states
    plainly what the system cannot see.
+7. Telemetry from simulated agent workloads is enriched with `uacp.entry_id`,
+   owner, and risk tier by looking up the registry, spans from anything
+   unregistered are tagged `uacp.entry_id=unknown` rather than dropped, and
+   the resulting telemetry-coverage metric is visible on the console.
 
 Everything else in the target architecture (Eval Gate, Routing, Quota &
 Cost, full Lifecycle automation) stays at the SKETCH depth the LLD already
@@ -64,6 +69,7 @@ gives it and is out of scope here, exactly as it is for increment 1.
 | Identity Correlation | LLD §6: ASSERTED/TAG/HEURISTIC matching with confidence scoring, ambiguity guard, write-back to the simulated platforms, human-confirmation queue |
 | Policy Service | LLD §8: Cedar (or equivalent) bundle authoring in a git-tracked repo, compile pipeline with `LossReport`, push to a simulated intercepted gateway, attestation and drift detection |
 | Evidence Service | LLD §7: append-only hash chain, canonical evidence schema, audit query, signed export — object-lock archival simplified (see §3.2) |
+| Telemetry / AI Observability Pipeline | HLD §9 / LLD §9: OTel Collector in gateway mode with the `uacp_enrich` processor, attaching `uacp.entry_id`, `uacp.owner`, `uacp.risk_tier`, `uacp.environment`, `uacp.link_confidence` to spans from simulated agent workloads; unknown-entry tagging instead of dropping; telemetry-coverage metric (% of `ACTIVE` entries emitting telemetry in the last 24h) |
 | One enforced control | Tool-call authorization (`UACP-PG-03`) denied at a simulated gateway, evidenced end to end |
 | Console | Read-mostly views: Estate, Findings, Coverage, Blind spots, Evidence query, Entry detail (LLD §14) |
 | CI registration gate | A CLI step standing in for a real pipeline, demonstrating the register-in-CI flow (F20) |
@@ -82,6 +88,7 @@ never claiming more than is true.
 | Vault / brokered short-lived credentials | `.env`-based secrets for simulated adapter credentials | No real platform credentials exist yet to broker |
 | 15-minute attestation cadence | Compressed to ~60 seconds in the demo config | Makes drift detection watchable live instead of requiring a 15-minute pause |
 | Full RBAC against a corporate IdP | Three demo logins (Builder, Governance, Auditor) with hardcoded roles | Proves the authorization *model*, not the IdP integration |
+| "Existing OTel-compatible observability backend" (a production assumption in HLD §11.3) | Local OTel Collector exporting to a lightweight backend in Docker Compose (Jaeger or Grafana Tempo/Prometheus) | The enrichment processor and coverage metric are what's being proven, not a production observability platform — content capture stays off by default either way, per HLD §9.2 |
 
 ### 3.3 Out of scope entirely
 
@@ -101,6 +108,7 @@ flowchart LR
         BR[Simulated Bedrock]
         FD[Simulated Foundry]
         CS[Simulated Copilot Studio]
+        AG[Simulated Agent Workloads]
     end
 
     subgraph UACP Demo
@@ -109,9 +117,12 @@ flowchart LR
         IDC[Identity Correlation]
         POL[Policy Service]
         EVD[Evidence Service]
+        OTEL[OTel Collector + uacp_enrich]
         API[Control API]
         UI[Read-only Console]
     end
+
+    OBS[Local Observability Backend]
 
     BR & FD & CS <-- discover / compile / push / attest / collect --> AD
     AD --> REG
@@ -120,14 +131,20 @@ flowchart LR
     POL -- push policy --> BR
     POL -- LossReport --> REG
     REG -- POLICY_DECISION, DISCOVERY_FINDING, DRIFT_FINDING --> EVD
-    REG & IDC & POL & EVD --> API --> UI
+    AG -- OTel GenAI spans --> OTEL
+    OTEL -- lookup uacp.entry_id/owner/tier --> REG
+    OTEL -- enriched spans --> OBS
+    OTEL -- control-relevant spans, unsampled --> EVD
+    REG & IDC & POL & EVD & OTEL --> API --> UI
 ```
 
 Service responsibilities, join keys (`entry_id`, `principal_id`,
 `delegation_id`, `decision_id`), the evidence record schema, and the
 enforcement-rung vocabulary (`NATIVE`/`BROKERED`/`INTERCEPTED`/`DETECTIVE`/
 `UNCOVERABLE`/`VERIFY`) are taken as-is from HLD §1.2, §6.1 and LLD §2.1 —
-not reinvented for the demo.
+not reinvented for the demo. The telemetry pipeline follows the same rule:
+`uacp_enrich` is the only bespoke processor in the collector config (LLD
+§9.1) — everything else is stock OTel.
 
 ## 5. Suggested stack
 
@@ -148,7 +165,13 @@ direct portability into increment 1:
   in-process at this scale.
 - **Console**: a minimal server-rendered or lightweight SPA app — the LLD
   is explicit that the console is read-mostly, which keeps this thin.
-- **Orchestration**: Docker Compose (Postgres, API, adapters, console).
+- **Observability**: an OTel Collector in gateway mode (LLD §9.1's config
+  shape, ported as-is) with the custom `uacp_enrich` processor, exporting
+  metadata-only spans to Jaeger or Grafana Tempo/Prometheus for the demo —
+  swapped for "the existing OTel-compatible backend" outside `DEMO_MODE`.
+  Pin the GenAI semconv version per HLD ADR-6; the conventions are still in
+  Development status.
+- **Orchestration**: Docker Compose (Postgres, API, adapters, collector, console).
 
 ## 6. Demo narrative
 
@@ -173,17 +196,24 @@ end of Sprint 3 — it doubles as the acceptance test:
    intercepted platform. It is denied. Pull the evidence record showing
    `entry_id`, `principal_id`, `decision_id`, `policy_version`, and
    `enforcement_point`.
-7. **Drift.** Manually alter the pushed policy on the simulated platform
+7. **Observability.** A simulated agent workload emits an OTel GenAI span.
+   Show the `uacp_enrich` processor attaching `uacp.entry_id`, `owner`, and
+   `risk_tier` by looking it up in the registry. Then emit a span from an
+   *unregistered* simulated agent and show it tagged `uacp.entry_id=unknown`
+   rather than dropped — the earliest discovery signal available, ahead of
+   the next scheduled scan. Show the telemetry-coverage metric (share of
+   `ACTIVE` entries emitting telemetry in the last 24h) on the console.
+8. **Drift.** Manually alter the pushed policy on the simulated platform
    console/fixture. Within one (compressed) attestation cycle, a `DRIFT`
    finding appears and notifies the owner.
-8. **Audit.** As the "Auditor" role, run the reference query — every case an
+9. **Audit.** As the "Auditor" role, run the reference query — every case an
    agent touched `customer_pii`, with the authorization behind it — and get
    a result with `coverage_caveat` attached in under five minutes. Export
    the signed archive and verify its chain.
-9. **The honest close.** Show the Coverage and Blind-spots views: no blank
-   cells, and an explicit statement of what the simulated Copilot Studio
-   adapter cannot see — mirroring the PRD's insistence that the second half
-   of the claim is what makes the first half true.
+10. **The honest close.** Show the Coverage and Blind-spots views: no blank
+    cells, and an explicit statement of what the simulated Copilot Studio
+    adapter cannot see — mirroring the PRD's insistence that the second half
+    of the claim is what makes the first half true.
 
 ## 7. Milestones
 
@@ -194,10 +224,10 @@ runnable increment of the narrative in §6, not just merged code.
 |---|---|---|
 | Sprint 0 — Setup | Repo scaffold, Docker Compose, Postgres migrations from LLD §3.1–3.3, evidence hash-chain skeleton (LLD §7.1), CI (lint + unit tests) | `docker compose up` gives an empty, healthy stack |
 | Sprint 1 — Registry & discovery | Adapter framework + 3 fixture adapters, reconciliation algorithm (LLD §5.2), lifecycle state machine, identity correlation matching + write-back | Narrative steps 1–4 work |
-| Sprint 2 — Policy & evidence | Policy bundle authoring/compile/push/attest, `LossReport`, drift detection, evidence query + signed export | Narrative steps 5–8 work |
-| Sprint 3 — Enforcement, console, polish | Enforced tool-call denial wired to evidence, coverage/blind-spot views, console UI, full narrative rehearsal with a non-engineer running step 8 | Full narrative in §6 runs cleanly, twice, by two different people |
+| Sprint 2 — Policy, evidence & observability | Policy bundle authoring/compile/push/attest, `LossReport`, drift detection, evidence query + signed export; OTel Collector + `uacp_enrich` processor (LLD §9), unknown-entry tagging, telemetry-coverage metric | Narrative steps 5–9 work |
+| Sprint 3 — Enforcement, console, polish | Enforced tool-call denial wired to evidence, coverage/blind-spot views, telemetry-coverage tile, console UI, full narrative rehearsal with a non-engineer running step 9 | Full narrative in §6 runs cleanly, twice, by two different people |
 
-Rehearse the audit-query step (narrative step 8) with someone who did not
+Rehearse the audit-query step (narrative step 9) with someone who did not
 build the system, per the HLD's own instruction to rehearse before calling
 anything done — this applies just as much to a demo as to increment 1.
 
@@ -205,12 +235,14 @@ anything done — this applies just as much to a demo as to increment 1.
 
 The demo exercises these functional requirements directly: F1–F5 (registry),
 F7–F8 (identity correlation), F11–F13 (policy compile/push/attest), F14–F17
-(evidence and audit), F18–F19 (coverage and caveats), F20 (CI gate). F6,
-F9–F10, F21–F23 (write-back tagging, delegation scope-down, auto-deprecation,
-kill-switch timing, time-boxed exceptions) are designed into the schema per
-the LLD but not exercised live in the narrative — flag them explicitly as
-"built but not demoed" rather than silently skipping them, consistent with
-how this whole document set treats claims.
+(evidence and audit), F18–F19 (coverage and caveats), F20 (CI gate), and
+UACP-OBS-01 through UACP-OBS-06 (telemetry enrichment, unknown-entry tagging
+and the coverage metric, per HLD §9 / LLD §9). F6, F9–F10, F21–F23
+(write-back tagging, delegation scope-down, auto-deprecation, kill-switch
+timing, time-boxed exceptions) are designed into the schema per the LLD but
+not exercised live in the narrative — flag them explicitly as "built but not
+demoed" rather than silently skipping them, consistent with how this whole
+document set treats claims.
 
 ## 9. Risks
 
@@ -220,6 +252,7 @@ how this whole document set treats claims.
 | Team quietly builds toward the demo instead of toward increment-1-compatible contracts | Keep the adapter interface, DDL, and evidence schema identical to the LLD; review any deviation explicitly before merging |
 | Scope creep toward "just add the real credentials while we're at it" | Real adapters are an explicit increment-1 task, gated on credential approval (PRD §9), not a demo task |
 | Compressed timers (60s attestation) get left in and mistaken for the real SLO | Config-flag the timing constants; default them to the LLD's real values (15 min / 24h) outside `DEMO_MODE` |
+| High-cardinality `entry_id` metrics blow up the local observability backend | Aggregate metrics at tier/owner level per LLD §9.2; keep entry-level detail in traces only, exactly as specified for production |
 
 ## 10. Path from demo to increment 1
 
@@ -227,7 +260,9 @@ Swap fixture adapters for real ones against the platform adapter contract
 (no change to Registry, Identity Correlation, Policy, or Evidence); move
 from Docker Compose to the Kubernetes topology in HLD §11 / LLD §15; replace
 the local hash-chain archival with real S3 object-lock; wire Vault for
-credential brokering; and restore the real 15-minute/24-hour timers. The
+credential brokering; point the OTel Collector at the enterprise's existing
+observability backend instead of the local one, with the `uacp_enrich`
+processor unchanged; and restore the real 15-minute/24-hour timers. The
 demo's exit criteria are a subset of increment 1's definition of done
 (HLD §15.8) by construction, so nothing built here needs to be thrown away.
 
@@ -240,3 +275,6 @@ demo's exit criteria are a subset of increment 1's definition of done
 3. Whether the demo targets an internal audience only, or is also meant to
    be shown outside engineering (affects how much fixture realism and UI
    polish Sprint 3 needs).
+4. Which local backend stands in for the observability backend during the
+   demo (Jaeger, Grafana Tempo/Prometheus, or plain structured logs) — it
+   doesn't need to match production, only to make enriched spans visible.

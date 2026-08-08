@@ -9,15 +9,17 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "discover": "tsx src/cli/discover.ts",
     "pending-links": "tsx src/cli/pending-links.ts",
-    "set-owner": "tsx src/cli/set-owner.ts"
+    "set-owner": "tsx src/cli/set-owner.ts",
+    "start": "tsx src/server.ts"
   },
   "dependencies": {
-    "@uacp/adapter-bedrock": "^0.1.0",
-    "@uacp/adapter-copilot-studio": "^0.1.0",
-    "@uacp/adapter-foundry": "^0.1.0",
-    "@uacp/adapter-framework": "^0.1.0",
-    "@uacp/identity-correlation": "^0.1.0",
-    "@uacp/shared": "^0.1.0",
+    "@uacp/adapter-bedrock": "file:../../adapters/bedrock",
+    "@uacp/adapter-copilot-studio": "file:../../adapters/copilot-studio",
+    "@uacp/adapter-foundry": "file:../../adapters/foundry",
+    "@uacp/adapter-litellm": "file:../../adapters/litellm",
+    "@uacp/adapter-framework": "file:../../adapters/framework",
+    "@uacp/identity-correlation": "file:../../packages/identity-correlation",
+    "@uacp/shared": "file:../../packages/shared",
     "pg": "^8.13.1"
   },
   "devDependencies": {

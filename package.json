@@ -6,6 +6,8 @@
     "node": ">=22"
   },
   "workspaces": [
+    "console",
+    "packages/policy",
     "packages/*",
     "adapters/*",
     "services/*"
@@ -17,7 +19,11 @@
     "lint": "eslint .",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "migrate": "tsx db/migrate.ts up",
-    "migrate:status": "tsx db/migrate.ts status"
+    "migrate:status": "tsx db/migrate.ts status",
+    "demo:verify": "tsx scripts/verify-demo.ts",
+    "seed:litellm": "tsx scripts/seed-litellm-agents.ts",
+    "agent:chat": "tsx scripts/run-litellm-agent.ts chat-concierge-agent",
+    "agent:ticket": "tsx scripts/run-litellm-agent.ts ticket-triage-agent"
   },
   "dependencies": {
     "pg": "^8.13.1"

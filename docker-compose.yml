@@ -30,5 +30,107 @@ services:
       postgres:
         condition: service_healthy
 
+  registry:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["npm", "run", "start", "--workspace=services/registry"]
+    environment:
+      PORT: 3000
+      DATABASE_URL: postgres://uacp:uacp_dev@postgres:5432/uacp_demo
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+
+  policy:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["npm", "run", "start", "--workspace=services/policy"]
+    environment:
+      PORT: 3001
+      DATABASE_URL: postgres://uacp:uacp_dev@postgres:5432/uacp_demo
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "3001:3001"
+
+  evidence:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["npm", "run", "start", "--workspace=services/evidence"]
+    environment:
+      PORT: 3002
+      DATABASE_URL: postgres://uacp:uacp_dev@postgres:5432/uacp_demo
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "3002:3002"
+
+  gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["npm", "run", "start", "--workspace=services/gateway"]
+    environment:
+      PORT: 3003
+      DATABASE_URL: postgres://uacp:uacp_dev@postgres:5432/uacp_demo
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "3003:3003"
+
+  telemetry:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["npm", "run", "start", "--workspace=services/telemetry"]
+    environment:
+      PORT: 3004
+      DATABASE_URL: postgres://uacp:uacp_dev@postgres:5432/uacp_demo
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "3004:3004"
+
+  litellm-gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["npm", "run", "start", "--workspace=services/litellm-gateway"]
+    environment:
+      PORT: 3006
+      DATABASE_URL: postgres://uacp:uacp_dev@postgres:5432/uacp_demo
+      # LiteLLM runs as its own separate compose project on the host, not on
+      # this network — host.docker.internal reaches its published port.
+      LITELLM_URL: http://host.docker.internal:4000
+      LITELLM_API_KEY: sk-1234
+      LITELLM_MODEL: local-qwen
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "3006:3006"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  console:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["npm", "run", "start", "--workspace=console"]
+    environment:
+      PORT: 3005
+      NODE_ENV: production
+    ports:
+      - "3005:3005"
+
 volumes:
   uacp_postgres_data:

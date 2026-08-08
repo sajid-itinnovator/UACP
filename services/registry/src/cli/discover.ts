@@ -4,6 +4,7 @@
 import { createBedrockAdapter } from "@uacp/adapter-bedrock";
 import { createCopilotStudioAdapter } from "@uacp/adapter-copilot-studio";
 import { createFoundryAdapter } from "@uacp/adapter-foundry";
+import { createLitellmAdapter } from "@uacp/adapter-litellm";
 import { closePool, getPool, loadEnv } from "@uacp/shared";
 import { reconcileAdapter } from "../reconcile.js";
 
@@ -11,9 +12,9 @@ loadEnv();
 
 async function main(): Promise<void> {
   const pool = getPool();
-  const adapters = [createBedrockAdapter(), createFoundryAdapter(), createCopilotStudioAdapter()];
+  const adapters = [createBedrockAdapter(), createFoundryAdapter(), createCopilotStudioAdapter(), createLitellmAdapter()];
 
-  console.log("Running discovery across 3 simulated platforms...\n");
+  console.log("Running discovery across 4 platforms (3 simulated, 1 real)...\n");
   for (const adapter of adapters) {
     const summary = await reconcileAdapter(pool, adapter);
     console.log(`[${adapter.id}]`);

@@ -24,6 +24,10 @@ the demo plan are done — narrative steps 1-4 (cold start, shadow yield,
 ownership, cross-platform identity correlation) run end to end against the
 three simulated adapters. Sprint 2 (policy, evidence, telemetry) is next.
 
+The Sprint 3 demo components are implemented. Use
+[`docs/DEMO_RUNBOOK.md`](docs/DEMO_RUNBOOK.md) to start and rehearse the full
+narrative.
+
 ## Getting started
 
 Requires Node 22+ and a local PostgreSQL 16 (either `docker compose up -d

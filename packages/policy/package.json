@@ -1,0 +1,19 @@
+{
+  "name": "@uacp/policy",
+  "version": "0.1.0",
+  "main": "./src/index.js",
+  "types": "./src/index.ts",
+  "dependencies": {
+    "@uacp/shared": "file:../shared",
+    "pg": "^8.13.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.9.0",
+    "@types/pg": "^8.11.10",
+    "typescript": "^5.6.3",
+    "vitest": "^2.1.4"
+  },
+  "scripts": {
+    "test": "vitest run"
+  }
+}

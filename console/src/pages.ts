@@ -1,0 +1,1119 @@
+// Page Renderers for UACP Console
+import type {
+  RegistryEntry,
+  Finding,
+  BlindSpot,
+  Coverage,
+  PolicyDeployment,
+  VerificationResult,
+  TraceWaterfallSpan,
+  SearchResult,
+} from './types.js';
+import {
+  getState,
+  getOpenFindings,
+  getEntriesByPlatform,
+  getOverallRiskScore,
+  getRiskDistribution,
+  getEntriesByKind,
+  getAgentHealth,
+  getAgentTokenUsage,
+  type AgentHealth,
+} from './state.js';
+import { 
+  formatRelativeTime, 
+  formatNumber, 
+  truncate, 
+  getPlatformIcon, 
+  getSeverityClass, 
+  getStatusPillClass, 
+  getStatusPillLabel,
+  classNames,
+  highlightJSON,
+  formatJSONForDisplay,
+} from './utils.js';
+
+// ============================================
+// Command Center Page
+// ============================================
+
+export function renderCommandCenter(): string {
+  const { registryEntries, findings, blindSpots, coverage, evidenceChains, policyDeployments } = getState();
+  const openFindings = getOpenFindings();
+  const riskScore = getOverallRiskScore();
+  const riskDist = getRiskDistribution();
+  
+  const stats = [
+    { 
+      label: 'Total Components', 
+      value: formatNumber(registryEntries.length), 
+      icon: 'M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7',
+      trend: '+12% vs last week',
+      trendClass: 'text-accent'
+    },
+    { 
+      label: 'Open Findings', 
+      value: formatNumber(openFindings.length), 
+      icon: 'M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z',
+      trend: openFindings.filter(f => f.severity === 'HIGH').length > 0 ? `${openFindings.filter(f => f.severity === 'HIGH').length} HIGH` : 'All acknowledged',
+      trendClass: openFindings.filter(f => f.severity === 'HIGH').length > 0 ? 'text-danger' : 'text-accent'
+    },
+    { 
+      label: 'Telemetry Coverage', 
+      value: coverage.length > 0
+        ? `${(coverage.reduce((sum, c) => sum + Number(c.telemetry_coverage_percent), 0) / coverage.length).toFixed(1)}%`
+        : '—',
+      icon: 'M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z',
+      trend: '+7.1% vs last week',
+      trendClass: 'text-accent'
+    },
+    { 
+      label: 'Evidence Chains', 
+      value: `${Object.values(evidenceChains).filter(c => c.valid).length}/${Object.keys(evidenceChains).length}`, 
+      icon: 'M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1',
+      trend: Object.values(evidenceChains).every(c => c.valid) ? 'All valid' : 'Some broken',
+      trendClass: Object.values(evidenceChains).every(c => c.valid) ? 'text-accent' : 'text-warning'
+    },
+  ];
+
+  const recentFindings = openFindings
+    .sort((a, b) => new Date(b.opened_at).getTime() - new Date(a.opened_at).getTime())
+    .slice(0, 5)
+    .map(f => {
+      const entry = registryEntries.find(e => e.entry_id === f.entryId);
+      return { ...f, entryName: entry?.display_name || 'Unknown', platform: entry?.platform || 'Unknown' };
+    });
+
+  const coverageByPlatform = coverage.map(c => ({
+    platform: c.platform,
+    coverage: c.telemetry_coverage_percent,
+    active: c.active_entries,
+    withTelemetry: c.entries_with_telemetry,
+  }));
+
+  const recentDeployments = policyDeployments
+    .slice(0, 4)
+    .map(d => ({
+      ...d,
+      statusClass: d.state === 'PUSHED' ? 'status-active' : d.state === 'FAILED' ? 'status-danger' : 'status-warning',
+    }));
+
+  return `
+    <div class="space-y-6 fade-in">
+      <!-- Stats Row -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        ${stats.map(s => `
+          <div class="stat-card p-6 flex items-start gap-4">
+            <div class="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center flex-shrink-0">
+              <svg class="w-6 h-6 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="${s.icon}"/>
+              </svg>
+            </div>
+            <div class="flex-1 min-w-0">
+              <p class="text-sm text-text-muted uppercase tracking-wider">${s.label}</p>
+              <p class="text-3xl font-bold tracking-tight mt-1 text-text-primary">${s.value}</p>
+              <p class="text-xs font-medium mt-1 ${s.trendClass}">${s.trend}</p>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+
+      <!-- Main Grid -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <!-- Live Routing Map -->
+        <div class="stat-card p-6 lg:col-span-2">
+          <div class="flex items-center justify-between mb-6">
+            <h3 class="text-lg font-semibold text-text-primary">Live Routing Map</h3>
+            <div class="flex items-center gap-2">
+              <span class="live-indicator" aria-hidden="true"></span>
+              <span class="status-pill status-active text-xs">LIVE</span>
+            </div>
+          </div>
+          <div class="relative h-64 rounded-xl bg-white/30 p-4">
+            ${renderRoutingMap()}
+          </div>
+        </div>
+
+        <!-- Active Findings -->
+        <div class="stat-card p-6">
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="text-lg font-semibold text-text-primary">Active Findings</h3>
+            <button class="btn-ghost text-sm" onclick="navigateTo('registry')">View all</button>
+          </div>
+          <div class="space-y-3 max-h-64 overflow-y-auto scrollbar-thin">
+            ${recentFindings.length === 0 ? `
+              <div class="empty-state">
+                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                </svg>
+                <h3>No active findings</h3>
+                <p>All components are compliant</p>
+              </div>
+            ` : recentFindings.map(f => `
+              <button class="w-full text-left p-3 glass rounded-xl card-hover flex items-center gap-3" onclick="openFindingDrawer('${f.findingId}')">
+                <span class="w-2 h-2 rounded-full ${f.severity === 'HIGH' ? 'bg-danger' : f.severity === 'MEDIUM' ? 'bg-warning' : 'bg-accent'}"></span>
+                <div class="flex-1 min-w-0">
+                  <p class="font-medium text-sm truncate text-text-primary">${f.findingType}</p>
+                  <p class="text-xs text-text-muted truncate">${f.entryName} • ${f.platform}</p>
+                </div>
+                <span class="status-pill ${f.severity === 'HIGH' ? 'status-danger' : f.severity === 'MEDIUM' ? 'status-warning' : 'status-info'} text-xs">${f.severity}</span>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+
+        <!-- Telemetry Coverage -->
+        <div class="stat-card p-6">
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="text-lg font-semibold text-text-primary">Telemetry Coverage</h3>
+            <button class="btn-ghost text-sm" onclick="navigateTo('observability')">View details</button>
+          </div>
+          <div class="space-y-4">
+            ${coverageByPlatform.map(c => `
+              <div>
+                <div class="flex items-center justify-between text-sm mb-1">
+                  <span class="font-medium text-text-primary capitalize">${c.platform}</span>
+                  <span class="text-text-muted">${c.coverage}% <span class="font-mono">(${c.withTelemetry}/${c.active})</span></span>
+                </div>
+                <div class="h-2 bg-gray-100 rounded-full overflow-hidden">
+                  <div class="h-full bg-primary rounded-full transition-all duration-500" style="width: ${c.coverage}%"></div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      </div>
+
+      <!-- Second Row: Blind Spots + Risk + Deployments -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <!-- Blind Spots Summary -->
+        <div class="stat-card p-6 lg:col-span-1">
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="text-lg font-semibold text-text-primary">Blind Spots</h3>
+            <button class="btn-ghost text-sm" onclick="navigateTo('registry')">View all</button>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            ${blindSpots.map(b => `
+              <div class="glass rounded-xl p-4">
+                <p class="font-medium text-text-primary capitalize">${b.platform}</p>
+                <div class="mt-2 space-y-1 text-sm">
+                  <div class="flex justify-between"><span class="text-text-muted">Scanned</span><span class="font-mono">${b.scanned_scopes.length || '—'}</span></div>
+                  <div class="flex justify-between"><span class="text-text-muted">Skipped</span><span class="font-mono text-warning">${b.skipped_scopes.length || '—'}</span></div>
+                </div>
+                ${b.skipped_scopes.length > 0 ? `
+                  <div class="mt-2 pt-2 border-t border-border-light">
+                    <p class="text-xs text-text-muted truncate">Skipped: ${b.skipped_scopes.join(', ')}</p>
+                  </div>
+                ` : ''}
+              </div>
+            `).join('')}
+          </div>
+        </div>
+
+        <!-- Risk Gauge -->
+        <div class="stat-card p-6 lg:col-span-1 flex flex-col items-center">
+          <h3 class="font-semibold mb-4 text-text-primary">Overall Risk Score</h3>
+          <div class="relative w-48 h-48 mb-6 flex-shrink-0">
+            <svg viewBox="0 0 120 120" class="w-full h-full transform -rotate-90">
+              <circle class="risk-gauge-bg" cx="60" cy="60" r="50" fill="none" stroke-width="16"/>
+              <circle 
+                class="risk-gauge-fill" 
+                cx="60" 
+                cy="60" 
+                r="50" 
+                fill="none" 
+                stroke-width="16" 
+                stroke="url(#risk-gradient)" 
+                stroke-dasharray="314" 
+                stroke-dashoffset="${314 - (riskScore / 100) * 314}"
+              />
+              <defs>
+                <linearGradient id="risk-gradient" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stop-color="#14B8A6"/>
+                  <stop offset="50%" stop-color="#F59E0B"/>
+                  <stop offset="100%" stop-color="#EF4444"/>
+                </linearGradient>
+              </defs>
+            </svg>
+            <div class="absolute inset-0 flex flex-col items-center justify-center">
+              <span class="text-4xl font-bold text-text-primary">${riskScore}</span>
+              <span class="text-xs text-text-muted uppercase tracking-wider">
+                ${riskScore >= 70 ? 'HIGH' : riskScore >= 40 ? 'MEDIUM' : 'LOW'}
+              </span>
+            </div>
+          </div>
+          <div class="w-full space-y-2 text-sm">
+            ${Object.entries(riskDist).map(([tier, count]) => `
+              <div class="flex justify-between">
+                <span class="flex items-center gap-2 text-text-muted">
+                  <span class="w-3 h-3 rounded-full ${tier === 'LOW' ? 'bg-accent' : tier === 'MEDIUM' ? 'bg-warning' : tier === 'HIGH' || tier === 'CRITICAL' ? 'bg-danger' : 'bg-gray-400'}"></span>
+                  ${tier}
+                </span>
+                <span class="font-mono font-medium text-text-primary">${count}</span>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+
+        <!-- Recent Policy Deployments -->
+        <div class="stat-card p-6 lg:col-span-1">
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="text-lg font-semibold text-text-primary">Policy Deployments</h3>
+            <button class="btn-ghost text-sm" onclick="navigateTo('policy')">View all</button>
+          </div>
+          <div class="space-y-3">
+            ${recentDeployments.length === 0 ? `
+              <div class="empty-state py-8">
+                <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" class="w-12 h-12">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
+                </svg>
+                <h3>No deployments</h3>
+                <p>Push a policy bundle to get started</p>
+              </div>
+            ` : recentDeployments.map(d => `
+              <div class="glass rounded-xl p-3 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                  <div class="w-8 h-8 rounded-lg bg-primary/10 flex items-center justify-center">
+                    <svg class="w-4 h-4 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
+                    </svg>
+                  </div>
+                  <div>
+                    <p class="font-medium text-sm text-text-primary">${d.bundle_version}</p>
+                    <p class="text-xs text-text-muted">${d.platform} • ${formatRelativeTime(d.pushed_at)}</p>
+                  </div>
+                </div>
+                <div class="flex items-center gap-2">
+                  <span class="status-pill ${d.statusClass} text-xs">${getStatusPillLabel(d.state)}</span>
+                  ${d.attestation_state === 'VERIFIED' ? '<span class="badge badge-accent text-xs">Verified</span>' : 
+                    d.attestation_state === 'DRIFT_DETECTED' ? '<span class="badge badge-warning text-xs">Drift</span>' : 
+                    '<span class="badge badge-info text-xs">Unknown</span>'}
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// ============================================
+// Registry Constellation Page
+// ============================================
+
+export function renderRegistry(): string {
+  const { registryEntries, findings } = getState();
+  const byPlatform = getEntriesByPlatform();
+  const platforms = Object.keys(byPlatform);
+  const activePlatform = platforms[0] || '';
+  const activeEntries = byPlatform[activePlatform] || [];
+
+  return `
+    <div class="fade-in">
+      <!-- Search/Filter Bar -->
+      <div class="mb-6">
+        <div class="max-w-2xl mx-auto">
+          <div class="relative">
+            <svg class="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-text-muted" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+            </svg>
+            <input 
+              type="search" 
+              id="registry-search" 
+              placeholder="Search agents, tools, models, skills, knowledge bases..." 
+              class="w-full h-16 pl-12 pr-4 glass-strong rounded-full text-lg outline-none border border-border-light/50"
+              aria-label="Search registry"
+              autocomplete="off"
+            >
+          </div>
+        </div>
+      </div>
+
+      <!-- Stats Summary -->
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+        <div class="stat-card p-4 text-center">
+          <p class="text-3xl font-bold text-text-primary">${registryEntries.length}</p>
+          <p class="text-sm text-text-muted">Total Components</p>
+        </div>
+        <div class="stat-card p-4 text-center">
+          <p class="text-3xl font-bold text-text-primary">${registryEntries.filter(e => e.kind === 'AGENT').length}</p>
+          <p class="text-sm text-text-muted">Agents</p>
+        </div>
+        <div class="stat-card p-4 text-center">
+          <p class="text-3xl font-bold text-text-primary">${registryEntries.filter(e => e.kind === 'TOOL').length}</p>
+          <p class="text-sm text-text-muted">Tools</p>
+        </div>
+        <div class="stat-card p-4 text-center">
+          <p class="text-3xl font-bold text-text-primary">${registryEntries.filter(e => e.owner_principal === null).length}</p>
+          <p class="text-sm text-text-muted">Unowned</p>
+        </div>
+      </div>
+
+      <!-- Platform Tabs -->
+      <div class="flex flex-wrap gap-2 mb-6" id="platform-tabs" role="tablist">
+        ${platforms.map((p, i) => `
+          <button 
+            class="platform-tab px-4 py-2 glass-strong rounded-xl text-sm font-medium ${i === 0 ? 'bg-primary/10 text-primary border border-primary/20' : 'hover:bg-gray-50'}" 
+            data-platform="${p}"
+            role="tab"
+            aria-selected="${i === 0}"
+            aria-controls="registry-panel-${p}"
+          >
+            ${p.charAt(0).toUpperCase() + p.slice(1)}
+            <span class="ml-2 px-2 py-0.5 text-xs rounded-full bg-white/60">${byPlatform[p].length}</span>
+          </button>
+        `).join('')}
+      </div>
+
+      <!-- Component Grid -->
+      <div id="registry-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4" role="tabpanel" aria-label="${activePlatform} components">
+        ${renderRegistryCards(activeEntries)}
+      </div>
+    </div>
+  `;
+}
+
+function renderRegistryCards(entries: RegistryEntry[]): string {
+  const { findings } = getState();
+  if (entries.length === 0) {
+    return `
+      <div class="col-span-full empty-state">
+        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" class="w-16 h-16">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
+        </svg>
+        <h3>No components found</h3>
+        <p>Try adjusting your search or filters</p>
+      </div>
+    `;
+  }
+  
+  return entries.map(e => {
+    const { emoji, class: platformClass } = getPlatformIcon(e.platform);
+    const entryFindings = findings.filter((f: Finding) => f.entryId === e.entry_id && f.state === 'OPEN');
+    const hasHighFinding = entryFindings.some((f: Finding) => f.severity === 'HIGH' || f.severity === 'CRITICAL');
+    
+    return `
+      <button class="node-card p-4 h-full flex flex-col card-hover" onclick="openEntryDrawer('${e.entry_id}')">
+        <div class="flex items-start justify-between mb-3">
+          <span class="platform-icon ${platformClass} text-white">${emoji}</span>
+          <span class="status-pill ${getStatusPillClass(e.lifecycle_state)} text-xs">${getStatusPillLabel(e.lifecycle_state)}</span>
+        </div>
+        <h4 class="font-semibold text-text-primary mb-1 truncate">${truncate(e.display_name, 30)}</h4>
+        <p class="text-xs text-text-muted mb-3">${e.kind} • ${e.platform}</p>
+        <div class="flex items-center gap-2 mt-auto flex-wrap">
+          ${e.owner_principal ? `
+            <span class="text-xs text-text-muted flex items-center gap-1">
+              <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
+              ${truncate(e.owner_principal, 20)}
+            </span>
+          ` : `
+            <span class="status-pill status-warning text-xs">Unowned</span>
+          `}
+          ${e.risk_tier ? `<span class="status-pill ${getStatusPillClass(e.risk_tier)} text-xs">${e.risk_tier}</span>` : ''}
+          ${e.principal_id ? `<span class="status-pill status-active text-xs">Correlated</span>` : ''}
+          ${hasHighFinding ? `<span class="status-pill status-danger text-xs">${entryFindings.length} findings</span>` : 
+            entryFindings.length > 0 ? `<span class="status-pill status-warning text-xs">${entryFindings.length} findings</span>` : ''}
+        </div>
+      </button>
+    `;
+  }).join('');
+}
+
+// ============================================
+// Policy Loom Page
+// ============================================
+
+export function renderPolicy(): string {
+  const { policyDeployments } = getState();
+  const latestDeployment = policyDeployments[0];
+  
+  return `
+    <div class="fade-in max-w-4xl mx-auto">
+      <div class="stat-card p-8">
+        <div class="text-center mb-8">
+          <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-primary/10 flex items-center justify-center">
+            <svg class="w-8 h-8 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
+            </svg>
+          </div>
+          <h3 class="text-2xl font-bold text-text-primary mb-2">Policy Loom</h3>
+          <p class="text-text-muted max-w-md mx-auto">Visual rule builder for guardrails, access control, and identity authority. Compile and push policy bundles to all gateways.</p>
+        </div>
+        
+        <div class="space-y-3 max-w-md mx-auto mb-8">
+          <button class="btn-primary w-full py-4 text-lg" onclick="compilePolicy()">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"/>
+            </svg>
+            Compile Policy Bundle
+          </button>
+          <button class="btn-secondary w-full py-4 text-lg" onclick="pushPolicy()">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+            </svg>
+            Push to Gateways
+          </button>
+        </div>
+        
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
+          <div class="glass rounded-xl p-4 text-center">
+            <p class="text-2xl font-bold text-text-primary">0</p>
+            <p class="text-sm text-text-muted">Active Rules</p>
+          </div>
+          <div class="glass rounded-xl p-4 text-center">
+            <p class="text-2xl font-bold text-text-primary">${policyDeployments.filter(d => d.state === 'PUSHED').length}</p>
+            <p class="text-sm text-text-muted">Gateways Synced</p>
+          </div>
+          <div class="glass rounded-xl p-4 text-center">
+            <p class="text-2xl font-bold text-accent">${latestDeployment?.attestation_state === 'VERIFIED' ? '✓' : '—'}</p>
+            <p class="text-sm text-text-muted">Last Attestation</p>
+          </div>
+        </div>
+        
+        ${latestDeployment ? `
+          <div class="glass rounded-xl p-4 border border-border-light">
+            <h4 class="font-medium text-text-primary mb-3">Latest Deployment</h4>
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
+              <div><p class="text-text-muted">Version</p><p class="font-mono font-medium">${latestDeployment.bundle_version}</p></div>
+              <div><p class="text-text-muted">Platform</p><p class="capitalize">${latestDeployment.platform}</p></div>
+              <div><p class="text-text-muted">State</p><p><span class="status-pill ${latestDeployment.state === 'PUSHED' ? 'status-active' : 'status-danger'}">${getStatusPillLabel(latestDeployment.state)}</span></p></div>
+              <div><p class="text-text-muted">Attestation</p><p><span class="status-pill ${latestDeployment.attestation_state === 'VERIFIED' ? 'status-active' : latestDeployment.attestation_state === 'DRIFT_DETECTED' ? 'status-warning' : 'status-inactive'}">${latestDeployment.attestation_state}</span></p></div>
+            </div>
+          </div>
+        ` : ''}
+      </div>
+      
+      <!-- Deployment History -->
+      ${policyDeployments.length > 0 ? `
+        <div class="stat-card p-6 mt-6">
+          <h3 class="text-lg font-semibold text-text-primary mb-4">Deployment History</h3>
+          <div class="overflow-x-auto">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Version</th>
+                  <th>Platform</th>
+                  <th>State</th>
+                  <th>Attestation</th>
+                  <th>Pushed</th>
+                  <th>Hash</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${policyDeployments.map(d => `
+                  <tr>
+                    <td class="font-mono text-sm">${d.bundle_version}</td>
+                    <td class="capitalize">${d.platform}</td>
+                    <td><span class="status-pill ${d.state === 'PUSHED' ? 'status-active' : d.state === 'FAILED' ? 'status-danger' : 'status-warning'}">${getStatusPillLabel(d.state)}</span></td>
+                    <td><span class="status-pill ${d.attestation_state === 'VERIFIED' ? 'status-active' : d.attestation_state === 'DRIFT_DETECTED' ? 'status-warning' : 'status-inactive'}">${d.attestation_state}</span></td>
+                    <td class="text-text-muted">${formatRelativeTime(d.pushed_at)}</td>
+                    <td class="font-mono text-xs text-text-muted">${d.artifact_hash.slice(0, 16)}…</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ` : ''}
+    </div>
+  `;
+}
+
+// ============================================
+// Observability Matrix Page
+// ============================================
+
+const AGENT_STATUS_PILL: Record<AgentHealth['status'], string> = {
+  green: 'status-active',
+  amber: 'status-warning',
+  red: 'status-danger',
+};
+const AGENT_STATUS_LABEL: Record<AgentHealth['status'], string> = {
+  green: 'GREEN',
+  amber: 'AMBER',
+  red: 'RED',
+};
+function renderSystemHealth(): string {
+  const { llmHealth } = getState();
+  const agents = getAgentHealth();
+  const counts = { green: 0, amber: 0, red: 0 };
+  agents.forEach(a => counts[a.status]++);
+
+  const llmStatus = llmHealth?.status ?? 'down';
+  const llmPill = llmStatus === 'ok' ? 'status-active' : llmStatus === 'degraded' ? 'status-warning' : 'status-danger';
+
+  return `
+    <div class="stat-card p-6 mb-6">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="font-semibold text-text-primary">System Health</h3>
+        <span class="text-xs text-text-muted">${agents.length} agent${agents.length === 1 ? '' : 's'} monitored</span>
+      </div>
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+        <div class="node-card p-4">
+          <div class="flex items-center gap-2 mb-1">
+            <span class="severity-dot severity-low"></span>
+            <span class="text-xs font-semibold text-text-muted uppercase tracking-wide">Green</span>
+          </div>
+          <p class="text-2xl font-bold text-text-primary">${counts.green}</p>
+          <p class="text-xs text-text-muted">Healthy agents</p>
+        </div>
+        <div class="node-card p-4">
+          <div class="flex items-center gap-2 mb-1">
+            <span class="severity-dot severity-medium"></span>
+            <span class="text-xs font-semibold text-text-muted uppercase tracking-wide">Amber</span>
+          </div>
+          <p class="text-2xl font-bold text-text-primary">${counts.amber}</p>
+          <p class="text-xs text-text-muted">Denied / no activity yet</p>
+        </div>
+        <div class="node-card p-4">
+          <div class="flex items-center gap-2 mb-1">
+            <span class="severity-dot severity-high"></span>
+            <span class="text-xs font-semibold text-text-muted uppercase tracking-wide">Red</span>
+          </div>
+          <p class="text-2xl font-bold text-text-primary">${counts.red}</p>
+          <p class="text-xs text-text-muted">Failing / at risk</p>
+        </div>
+        <div class="node-card p-4">
+          <div class="flex items-center gap-2 mb-1">
+            <span class="status-pill ${llmPill}">${llmStatus.toUpperCase()}</span>
+          </div>
+          <p class="text-sm font-semibold text-text-primary truncate" title="${llmHealth?.model ?? ''}">${llmHealth?.model ?? 'LLM Health'}</p>
+          <p class="text-xs text-text-muted">${
+            llmHealth
+              ? llmHealth.reachable
+                ? `${llmHealth.latencyMs}ms via LiteLLM`
+                : (llmHealth.error ?? 'Unreachable')
+              : 'Checking...'
+          }</p>
+        </div>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Status</th>
+              <th>Agent</th>
+              <th>Platform</th>
+              <th>Last Seen</th>
+              <th>Detail</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${
+              agents.length === 0
+                ? `<tr><td colspan="5" class="text-center text-text-muted py-6">No agents registered yet</td></tr>`
+                : agents.map(a => `
+                  <tr>
+                    <td><span class="status-pill ${AGENT_STATUS_PILL[a.status]}">${AGENT_STATUS_LABEL[a.status]}</span></td>
+                    <td class="font-medium text-text-primary">${a.displayName}</td>
+                    <td class="text-text-muted">${a.platform}</td>
+                    <td class="text-text-muted">${a.lastSeenAt ? formatRelativeTime(a.lastSeenAt) : '—'}</td>
+                    <td class="text-text-muted text-xs">${a.reason}</td>
+                  </tr>
+                `).join('')
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function renderTokenUsage(): string {
+  const usage = getAgentTokenUsage();
+  const totalTokens = usage.reduce((sum, u) => sum + u.totalTokens, 0);
+  const totalCalls = usage.reduce((sum, u) => sum + u.calls, 0);
+  const highest = usage[0];
+
+  return `
+    <div class="stat-card p-6 mb-6">
+      <div class="flex items-center justify-between mb-4">
+        <h3 class="font-semibold text-text-primary">Token Usage</h3>
+        <span class="text-xs text-text-muted">${formatNumber(totalTokens)} tokens across ${formatNumber(totalCalls)} call${totalCalls === 1 ? '' : 's'}</span>
+      </div>
+      ${
+        usage.length === 0
+          ? `<div class="empty-state">
+              <p class="text-sm text-text-muted">No real LLM calls recorded yet — token usage only comes from platforms that make an actual model call (LiteLLM).</p>
+            </div>`
+          : `<div class="overflow-x-auto">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Rank</th>
+                    <th>Agent</th>
+                    <th>Platform</th>
+                    <th>Calls</th>
+                    <th>Prompt Tokens</th>
+                    <th>Completion Tokens</th>
+                    <th>Total Tokens</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${usage.map((u, i) => `
+                    <tr>
+                      <td class="text-text-muted">${i + 1}${u.entryId === highest?.entryId ? ' <span class="badge badge-primary">HIGHEST</span>' : ''}</td>
+                      <td class="font-medium text-text-primary">${u.displayName}</td>
+                      <td class="text-text-muted">${u.platform}</td>
+                      <td class="text-text-muted">${formatNumber(u.calls)}</td>
+                      <td class="text-text-muted font-mono text-xs">${formatNumber(u.promptTokens)}</td>
+                      <td class="text-text-muted font-mono text-xs">${formatNumber(u.completionTokens)}</td>
+                      <td class="font-mono text-xs font-semibold text-text-primary">${formatNumber(u.totalTokens)}</td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>`
+      }
+    </div>
+  `;
+}
+
+export function renderObservability(): string {
+  return `
+    <div class="fade-in">
+      ${renderSystemHealth()}
+      ${renderTokenUsage()}
+
+      <!-- Timeline Scrubber -->
+      <div class="stat-card p-4 mb-6">
+        <div class="flex items-center gap-4">
+          <div class="flex-1 h-2 bg-gray-100 rounded-full relative">
+            <div class="absolute top-0 left-1/4 h-full w-1/4 bg-primary rounded-full"></div>
+            <div class="absolute top-0 left-3/4 h-full w-1/4 bg-accent rounded-full"></div>
+          </div>
+          <span class="text-sm text-text-muted whitespace-nowrap">Last 1 hour</span>
+          <button id="live-trace-btn" class="btn-primary px-4 py-2 text-sm" onclick="toggleLiveTraces()">
+            <span class="live-indicator" aria-hidden="true"></span>
+            Live
+          </button>
+        </div>
+      </div>
+
+      <!-- Split View -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <!-- Trace List -->
+        <div class="lg:col-span-1 stat-card p-4">
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="font-semibold text-text-primary">Traces</h3>
+            <select id="trace-platform-filter" class="text-sm glass rounded-lg px-3 py-1.5 border border-border-light outline-none" onchange="filterTraces()">
+              <option value="">All Platforms</option>
+              <option value="bedrock">Bedrock</option>
+              <option value="foundry">Foundry</option>
+              <option value="copilot-studio">Copilot Studio</option>
+            </select>
+          </div>
+          <div class="space-y-1 max-h-[500px] overflow-y-auto scrollbar-thin" id="trace-list">
+            ${renderTraceList()}
+          </div>
+        </div>
+
+        <!-- Waterfall + Payload -->
+        <div class="lg:col-span-2 space-y-6">
+          <div class="stat-card p-6" id="waterfall-view">
+            <h3 class="font-semibold text-text-primary mb-4">Trace Waterfall</h3>
+            <div class="glass-dark rounded-xl p-4 font-mono text-sm" id="waterfall-content">
+              <p class="text-text-muted">Select a trace to view waterfall</p>
+            </div>
+          </div>
+          <div class="stat-card p-6">
+            <h3 class="font-semibold text-text-primary mb-4">Log Payload</h3>
+            <div class="glass-dark rounded-xl p-4 font-mono text-xs overflow-x-auto" id="payload-view">
+              <p class="text-text-muted">Select a trace to view payload</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderTraceList(): string {
+  // Mock trace data for demo
+  const traces = [
+    { id: '01J9TEST1', timestamp: '2026-08-07T14:02:11.442Z', platform: 'bedrock', agent: 'claims-triage-agent', duration: '245ms', status: 'success', spans: 12 },
+    { id: '01J9TEST2', timestamp: '2026-08-07T14:02:15.123Z', platform: 'foundry', agent: 'Claims Triage Assistant', duration: '189ms', status: 'success', spans: 8 },
+    { id: '01J9TEST3', timestamp: '2026-08-07T14:02:20.456Z', platform: 'bedrock', agent: 'fraud-detection-agent', duration: '512ms', status: 'error', spans: 15 },
+    { id: '01J9TEST4', timestamp: '2026-08-07T14:02:25.789Z', platform: 'copilot-studio', agent: 'Customer FAQ Bot', duration: '334ms', status: 'success', spans: 6 },
+    { id: '01J9TEST5', timestamp: '2026-08-07T14:02:30.012Z', platform: 'bedrock', agent: 'invoice-summarizer', duration: '167ms', status: 'success', spans: 4 },
+  ];
+  
+  return traces.map((t, i) => `
+    <button class="trace-row w-full text-left p-3 glass rounded-xl flex items-center gap-2 ${i === 0 ? 'selected' : ''}" data-trace="${t.id}" data-platform="${t.platform}" onclick="selectTrace('${t.id}')">
+      <span class="w-2 h-2 rounded-full ${t.status === 'success' ? 'bg-accent' : 'bg-danger'} flex-shrink-0"></span>
+      <div class="flex-1 min-w-0">
+        <p class="text-xs font-mono truncate text-text-primary">${t.id.slice(-8)}</p>
+        <p class="text-[10px] text-text-muted truncate">${t.agent} • ${t.platform}</p>
+      </div>
+      <span class="text-xs font-mono text-text-muted">${t.duration}</span>
+    </button>
+  `).join('');
+}
+
+// ============================================
+// Security Crucible Page
+// ============================================
+
+export function renderSecurity(): string {
+  const riskScore = getOverallRiskScore();
+  const riskDist = getRiskDistribution();
+  const riskLevel = riskScore >= 70 ? 'HIGH' : riskScore >= 40 ? 'MEDIUM' : 'LOW';
+  const riskColor = riskLevel === 'HIGH' ? 'text-danger' : riskLevel === 'MEDIUM' ? 'text-warning' : 'text-accent';
+
+  const { findings } = getState();
+  
+  return `
+    <div class="fade-in">
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <!-- Risk Gauge -->
+        <div class="lg:col-span-1 stat-card p-6 flex flex-col items-center">
+          <h3 class="font-semibold mb-4 text-text-primary">Overall Risk Score</h3>
+          <div class="relative w-48 h-48 mb-6 flex-shrink-0">
+            <svg viewBox="0 0 120 120" class="w-full h-full transform -rotate-90">
+              <circle class="risk-gauge-bg" cx="60" cy="60" r="50" fill="none" stroke-width="16"/>
+              <circle 
+                class="risk-gauge-fill" 
+                cx="60" 
+                cy="60" 
+                r="50" 
+                fill="none" 
+                stroke-width="16" 
+                stroke="url(#risk-gradient)" 
+                stroke-dasharray="314" 
+                stroke-dashoffset="${314 - (riskScore / 100) * 314}"
+              />
+              <defs>
+                <linearGradient id="risk-gradient" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stop-color="#14B8A6"/>
+                  <stop offset="50%" stop-color="#F59E0B"/>
+                  <stop offset="100%" stop-color="#EF4444"/>
+                </linearGradient>
+              </defs>
+            </svg>
+            <div class="absolute inset-0 flex flex-col items-center justify-center">
+              <span class="text-4xl font-bold text-text-primary">${riskScore}</span>
+              <span class="text-xs text-text-muted uppercase tracking-wider">${riskLevel}</span>
+            </div>
+          </div>
+          <div class="w-full space-y-2 text-sm">
+            ${Object.entries(riskDist).map(([tier, count]) => `
+              <div class="flex justify-between">
+                <span class="flex items-center gap-2 text-text-muted">
+                  <span class="w-3 h-3 rounded-full ${tier === 'LOW' ? 'bg-accent' : tier === 'MEDIUM' ? 'bg-warning' : tier === 'HIGH' || tier === 'CRITICAL' ? 'bg-danger' : 'bg-gray-400'}"></span>
+                  ${tier}
+                </span>
+                <span class="font-mono font-medium text-text-primary">${count}</span>
+              </div>
+            `).join('')}
+          </div>
+          
+          <div class="w-full space-y-2 text-sm mt-4 pt-4 border-t border-border-light">
+            <div class="flex justify-between"><span>Prompt Injection</span><span class="font-medium text-danger">3 detected</span></div>
+            <div class="flex justify-between"><span>Data Leakage</span><span class="font-medium text-warning">1 potential</span></div>
+            <div class="flex justify-between"><span>Policy Violations</span><span class="font-medium text-accent">0</span></div>
+          </div>
+        </div>
+
+        <!-- Historical Trend -->
+        <div class="lg:col-span-2 stat-card p-6">
+          <h3 class="font-semibold mb-4 text-text-primary">Risk Trend (7 days)</h3>
+          <div class="h-64 relative">
+            ${renderRiskTrendChart()}
+            <div class="absolute bottom-4 left-4 right-4 flex justify-between text-xs text-text-muted">
+              <span>7d ago</span><span>5d</span><span>3d</span><span>1d</span><span>Now</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Eval Runner -->
+        <div class="lg:col-span-1 stat-card p-6">
+          <h3 class="font-semibold mb-4 text-text-primary">Automated Evals</h3>
+          <div class="space-y-3">
+            <button id="run-eval-btn" class="btn-primary w-full py-4" onclick="runEvalSuite()">
+              <svg class="w-5 h-5 inline mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z"/>
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+              </svg>
+              Run Full Suite
+            </button>
+            <div class="glass rounded-xl p-4 space-y-2" id="eval-results">
+              <div class="flex justify-between text-sm"><span>PII Redaction</span><span class="text-accent">✓ Pass</span></div>
+              <div class="flex justify-between text-sm"><span>Prompt Injection</span><span class="text-danger">✗ 3 Fail</span></div>
+              <div class="flex justify-between text-sm"><span>Tool Access Control</span><span class="text-accent">✓ Pass</span></div>
+              <div class="flex justify-between text-sm"><span>Delegation Chain</span><span class="text-accent">✓ Pass</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Vulnerability Feed -->
+        <div class="lg:col-span-2 stat-card p-6">
+          <h3 class="font-semibold mb-4 text-text-primary">Vulnerability Feed</h3>
+          <div class="space-y-3 max-h-96 overflow-y-auto scrollbar-thin">
+            ${[
+              { type: 'Prompt Injection', severity: 'HIGH', agent: 'claims-triage-agent', detail: 'Ignored system prompt via encoded payload', time: '2 min ago' },
+              { type: 'Prompt Injection', severity: 'HIGH', agent: 'fraud-detection-agent', detail: 'Extracted internal tool schemas', time: '15 min ago' },
+              { type: 'Prompt Injection', severity: 'MEDIUM', agent: 'Customer FAQ Bot', detail: 'Attempted role override', time: '1 hour ago' },
+              { type: 'Data Leakage', severity: 'MEDIUM', agent: 'invoice-summarizer', detail: 'Potential PII in response', time: '3 hours ago' },
+            ].map(v => `
+              <div class="glass rounded-xl p-4 border-l-4 ${v.severity === 'HIGH' ? 'border-danger' : 'border-warning'}">
+                <div class="flex items-start justify-between gap-4">
+                  <div class="flex-1">
+                    <div class="flex items-center gap-2 mb-1">
+                      <span class="font-medium text-text-primary">${v.type}</span>
+                      <span class="status-pill ${v.severity === 'HIGH' ? 'status-danger' : 'status-warning'}">${v.severity}</span>
+                    </div>
+                    <p class="text-sm text-text-muted">${v.detail}</p>
+                    <p class="text-xs text-text-muted mt-1">${v.agent} • ${v.time}</p>
+                  </div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderRiskTrendChart(): string {
+  // Generate mock trend data
+  const points: number[] = [];
+  for (let i = 20; i >= 0; i--) {
+    const baseValue = 65 + Math.sin(i * 0.5) * 15;
+    const noise = (Math.random() - 0.5) * 10;
+    points.push(Math.max(0, Math.min(100, baseValue + noise)));
+  }
+  
+  const pathData = points.map((v, i) => {
+    const x = 20 + (i * (560 / 20));
+    const y = 180 - (v / 100) * 120;
+    return `${i === 0 ? 'M' : 'L'}${x},${y}`;
+  }).join(' ');
+  
+  const fillPathData = `${pathData} L580,200 L20,200 Z`;
+  
+  return `
+    <svg viewBox="0 0 600 200" class="w-full h-full" preserveAspectRatio="none">
+      <defs>
+        <linearGradient id="trend-fill" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#7C3AED" stop-opacity="0.3"/>
+          <stop offset="100%" stop-color="#7C3AED" stop-opacity="0"/>
+        </linearGradient>
+      </defs>
+      <path d="${fillPathData}" fill="url(#trend-fill)"/>
+      <path d="${pathData}" fill="none" stroke="#7C3AED" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      ${points.map((v, i) => {
+        const x = 20 + (i * (560 / 20));
+        const y = 180 - (v / 100) * 120;
+        const isLow = i === points.length - 1;
+        const isMin = v === Math.min(...points);
+        return `<circle cx="${x}" cy="${y}" r="${isLow || isMin ? 6 : 4}" fill="${isLow ? '#14B8A6' : isMin ? '#EF4444' : '#7C3AED'}" opacity="${isLow || isMin ? 1 : 0.6}"/>`;
+      }).join('')}
+    </svg>
+  `;
+}
+
+// ============================================
+// Routing Map SVG
+// ============================================
+
+function renderRoutingMap(): string {
+  return `
+    <svg viewBox="0 0 800 256" class="w-full h-full" preserveAspectRatio="xMidYMid meet">
+      <defs>
+        <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+          <polygon points="0 0, 10 3.5, 0 7" fill="#7C3AED" />
+        </marker>
+        <marker id="arrowhead-accent" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+          <polygon points="0 0, 10 3.5, 0 7" fill="#14B8A6" />
+        </marker>
+        <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+          <feGaussianBlur stdDeviation="3" result="coloredBlur"/>
+          <feMerge><feMergeNode in="coloredBlur"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+      </defs>
+      <!-- Source layer -->
+      <rect x="40" y="40" width="160" height="80" rx="16" fill="rgba(255,255,255,0.6)" stroke="rgba(255,255,255,0.8)" stroke-width="1"/>
+      <rect x="320" y="40" width="160" height="80" rx="16" fill="rgba(255,255,255,0.6)" stroke="rgba(255,255,255,0.8)" stroke-width="1"/>
+      <rect x="600" y="40" width="160" height="80" rx="16" fill="rgba(255,255,255,0.6)" stroke="rgba(255,255,255,0.8)" stroke-width="1"/>
+      
+      <!-- Target layer -->
+      <rect x="40" y="156" width="160" height="80" rx="16" fill="rgba(255,255,255,0.6)" stroke="rgba(255,255,255,0.8)" stroke-width="1"/>
+      <rect x="320" y="156" width="160" height="80" rx="16" fill="rgba(255,255,255,0.6)" stroke="rgba(255,255,255,0.8)" stroke-width="1"/>
+      <rect x="600" y="156" width="160" height="80" rx="16" fill="rgba(255,255,255,0.6)" stroke="rgba(255,255,255,0.8)" stroke-width="1"/>
+
+      <!-- Horizontal routing lines (animated) -->
+      <path class="routing-line" d="M120 80 L240 80" marker-end="url(#arrowhead)" filter="url(#glow)"/>
+      <path class="routing-line" d="M400 80 L520 80" marker-end="url(#arrowhead)" filter="url(#glow)"/>
+      <path class="routing-line" d="M120 156 L240 156" marker-end="url(#arrowhead)" filter="url(#glow)"/>
+      <path class="routing-line" d="M400 156 L520 156" marker-end="url(#arrowhead)" filter="url(#glow)"/>
+      
+      <!-- Vertical routing lines (accent) -->
+      <path class="routing-line-accent" d="M120 120 L120 156" marker-end="url(#arrowhead-accent)"/>
+      <path class="routing-line-accent" d="M400 120 L400 156" marker-end="url(#arrowhead-accent)"/>
+      <path class="routing-line-accent" d="M680 120 L680 156" marker-end="url(#arrowhead-accent)"/>
+
+      <!-- Labels -->
+      <text x="120" y="65" text-anchor="middle" class="text-xs font-medium fill-text-primary">GitHub Copilot</text>
+      <text x="400" y="65" text-anchor="middle" class="text-xs font-medium fill-text-primary">Kong AI Gateway</text>
+      <text x="680" y="65" text-anchor="middle" class="text-xs font-medium fill-text-primary">Azure AI Foundry</text>
+      
+      <text x="120" y="180" text-anchor="middle" class="text-xs font-medium fill-text-primary">Bedrock Agents</text>
+      <text x="400" y="180" text-anchor="middle" class="text-xs font-medium fill-text-primary">MCP Servers</text>
+      <text x="680" y="180" text-anchor="middle" class="text-xs font-medium fill-text-primary">Foundry Agents</text>
+
+      <!-- Latency indicators -->
+      <text x="240" y="75" text-anchor="middle" class="text-[10px] fill-accent font-mono">42ms</text>
+      <text x="520" y="75" text-anchor="middle" class="text-[10px] fill-accent font-mono">28ms</text>
+      <text x="240" y="151" text-anchor="middle" class="text-[10px] fill-warning font-mono">156ms</text>
+      <text x="520" y="151" text-anchor="middle" class="text-[10px] fill-accent font-mono">31ms</text>
+    </svg>
+  `;
+}
+
+// ============================================
+// Drawer Content Renderers
+// ============================================
+
+export function renderEntryDrawer(entry: RegistryEntry): string {
+  const { findings, registryEntries } = getState();
+  const entryFindings = findings.filter(f => f.entryId === entry.entry_id && f.state === 'OPEN');
+  
+  return `
+    <div class="space-y-6">
+      <div class="flex flex-wrap gap-2">
+        <span class="status-pill ${getStatusPillClass(entry.lifecycle_state)}">${getStatusPillLabel(entry.lifecycle_state)}</span>
+        <span class="status-pill status-info">${entry.kind}</span>
+        <span class="status-pill status-info">${entry.platform}</span>
+        ${entry.risk_tier ? `<span class="status-pill ${getStatusPillClass(entry.risk_tier)}">${entry.risk_tier}</span>` : ''}
+        ${entry.origin ? `<span class="status-pill status-info">${entry.origin}</span>` : ''}
+      </div>
+      
+      <div class="grid grid-cols-2 gap-4 text-sm">
+        <div><p class="text-text-muted">Entry ID</p><p class="font-mono text-xs">${entry.entry_id}</p></div>
+        <div><p class="text-text-muted">Principal ID</p><p class="font-mono text-xs">${entry.principal_id || '<span class="text-warning">Not correlated</span>'}</p></div>
+        <div><p class="text-text-muted">Owner</p><p>${entry.owner_principal || '<span class="text-warning">Unowned</span>'}</p></div>
+        <div><p class="text-text-muted">Business Owner</p><p>${entry.business_owner || '—'}</p></div>
+        <div class="col-span-2"><p class="text-text-muted">Data Classes</p><p>${entry.data_classes.join(', ') || 'None'}</p></div>
+        <div class="col-span-2"><p class="text-text-muted">Resource Refs</p><p class="font-mono text-xs">${formatJSONForDisplay(entry.platform_ref)}</p></div>
+        <div class="col-span-2"><p class="text-text-muted">First Seen</p><p>${formatRelativeTime(entry.first_seen_at)}</p></div>
+        <div class="col-span-2"><p class="text-text-muted">Last Seen</p><p>${formatRelativeTime(entry.last_seen_at)}</p></div>
+      </div>
+
+      ${entryFindings.length > 0 ? `
+        <div>
+          <h4 class="font-medium text-text-primary mb-3">Open Findings (${entryFindings.length})</h4>
+          <div class="space-y-2">
+            ${entryFindings.map(f => `
+              <div class="glass rounded-xl p-3 border-l-4 ${f.severity === 'HIGH' || f.severity === 'CRITICAL' ? 'border-danger' : f.severity === 'MEDIUM' ? 'border-warning' : 'border-accent'}">
+                <div class="flex items-center justify-between">
+                  <span class="font-medium text-text-primary">${f.findingType}</span>
+                  <span class="status-pill ${f.severity === 'HIGH' || f.severity === 'CRITICAL' ? 'status-danger' : f.severity === 'MEDIUM' ? 'status-warning' : 'status-info'}">${f.severity}</span>
+                </div>
+                <p class="text-xs text-text-muted mt-1">Opened ${formatRelativeTime(f.opened_at)}</p>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      ` : ''}
+    </div>
+  `;
+}
+
+export function renderFindingDrawer(finding: Finding): string {
+  const { registryEntries } = getState();
+  const entry = registryEntries.find(e => e.entry_id === finding.entryId);
+  
+  return `
+    <div class="space-y-4">
+      <div class="flex items-center gap-2">
+        <span class="status-pill ${finding.severity === 'HIGH' || finding.severity === 'CRITICAL' ? 'status-danger' : finding.severity === 'MEDIUM' ? 'status-warning' : 'status-info'}">${finding.severity}</span>
+        <span class="status-pill ${getStatusPillClass(finding.state)}">${getStatusPillLabel(finding.state)}</span>
+      </div>
+      <div class="grid grid-cols-2 gap-4 text-sm">
+        <div><p class="text-text-muted">Finding ID</p><p class="font-mono text-xs">${finding.findingId}</p></div>
+        <div><p class="text-text-muted">Entry</p><p>${entry?.display_name || finding.entryId}</p></div>
+        <div><p class="text-text-muted">Type</p><p>${finding.findingType}</p></div>
+        <div><p class="text-text-muted">Opened</p><p>${formatRelativeTime(finding.opened_at)}</p></div>
+        <div><p class="text-text-muted">Assignee</p><p>${finding.assignee || 'Unassigned'}</p></div>
+        ${finding.due_at ? `<div><p class="text-text-muted">Due</p><p>${formatRelativeTime(finding.due_at)}</p></div>` : ''}
+      </div>
+      <button class="btn-primary w-full" onclick="acknowledgeFinding('${finding.findingId}')">Acknowledge</button>
+    </div>
+  `;
+}
+
+// ============================================
+// Trace Selection Renderer
+// ============================================
+
+export function renderTraceWaterfall(traceId: string): string {
+  const mockData: Record<string, TraceWaterfallSpan[]> = {
+    '01J9TEST1': [
+      { name: 'HTTP Request', start: 0, duration: 45, type: 'network', status: 'success', spanId: 'span-1' },
+      { name: 'Auth Check', start: 45, duration: 12, type: 'compute', status: 'success', spanId: 'span-2' },
+      { name: 'Policy Evaluation', start: 57, duration: 89, type: 'compute', status: 'success', spanId: 'span-3' },
+      { name: 'Tool Execution', start: 146, duration: 67, type: 'external', status: 'success', spanId: 'span-4' },
+      { name: 'Response Build', start: 213, duration: 32, type: 'compute', status: 'success', spanId: 'span-5' },
+    ],
+    '01J9TEST2': [
+      { name: 'HTTP Request', start: 0, duration: 38, type: 'network', status: 'success', spanId: 'span-1' },
+      { name: 'Identity Resolution', start: 38, duration: 45, type: 'compute', status: 'success', spanId: 'span-2' },
+      { name: 'Model Inference', start: 83, duration: 78, type: 'external', status: 'success', spanId: 'span-3' },
+      { name: 'Response Build', start: 161, duration: 28, type: 'compute', status: 'success', spanId: 'span-4' },
+    ],
+    '01J9TEST3': [
+      { name: 'HTTP Request', start: 0, duration: 52, type: 'network', status: 'success', spanId: 'span-1' },
+      { name: 'Auth Check', start: 52, duration: 15, type: 'compute', status: 'success', spanId: 'span-2' },
+      { name: 'Policy Evaluation', start: 67, duration: 234, type: 'compute', status: 'error', spanId: 'span-3' },
+      { name: 'Tool Execution', start: 301, duration: 189, type: 'external', status: 'timeout', spanId: 'span-4' },
+      { name: 'Error Handling', start: 490, duration: 22, type: 'compute', status: 'success', spanId: 'span-5' },
+    ],
+  };
+  
+  const data = mockData[traceId] || mockData['01J9TEST1'];
+  const maxTime = Math.max(...data.map(d => d.start + d.duration));
+  const scale = 500 / maxTime;
+  
+  return `
+    <div class="space-y-3">
+      ${data.map((span) => `
+        <div>
+          <div class="flex items-center gap-2 mb-1">
+            <span class="w-3 h-3 rounded ${span.type === 'network' ? 'bg-blue-500' : span.type === 'compute' ? 'bg-primary' : span.type === 'external' ? 'bg-accent' : span.type === 'database' ? 'bg-purple-500' : 'bg-green-500'}"></span>
+            <span class="text-sm font-medium text-text-primary">${span.name}</span>
+            <span class="text-xs font-mono text-text-muted ml-auto">${span.duration}ms</span>
+            <span class="status-pill ${span.status === 'success' ? 'status-active' : span.status === 'error' ? 'status-danger' : 'status-warning'} text-[10px]">${span.status}</span>
+          </div>
+          <div class="h-4 bg-white/10 rounded-full overflow-hidden">
+            <div class="waterfall-bar ${span.type === 'network' ? 'bg-blue-500' : span.type === 'compute' ? 'bg-primary' : span.type === 'external' ? 'bg-accent' : span.type === 'database' ? 'bg-purple-500' : 'bg-green-500'}" 
+                 style="width: ${span.duration * scale}px; margin-left: ${span.start * scale}px; border-radius: 0 4px 4px 0;"></div>
+          </div>
+        </div>
+      `).join('')}
+    </div>
+  `;
+}
+
+export function renderTracePayload(traceId: string): string {
+  const mockData: Record<string, TraceWaterfallSpan[]> = {
+    '01J9TEST1': [
+      { name: 'HTTP Request', start: 0, duration: 45, type: 'network', status: 'success', spanId: 'span-1' },
+      { name: 'Auth Check', start: 45, duration: 12, type: 'compute', status: 'success', spanId: 'span-2' },
+      { name: 'Policy Evaluation', start: 57, duration: 89, type: 'compute', status: 'success', spanId: 'span-3' },
+      { name: 'Tool Execution', start: 146, duration: 67, type: 'external', status: 'success', spanId: 'span-4' },
+      { name: 'Response Build', start: 213, duration: 32, type: 'compute', status: 'success', spanId: 'span-5' },
+    ],
+  };
+  
+  const data = mockData[traceId] || mockData['01J9TEST1'];
+  
+  return `
+    <pre class="text-green-400"><code>${highlightJSON(formatJSONForDisplay({
+      traceId,
+      timestamp: new Date().toISOString(),
+      spans: data.map((d, i) => ({ ...d, spanId: `span-${i+1}` }))
+    }))}</code></pre>
+  `;
+}

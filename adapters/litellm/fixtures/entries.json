@@ -1,0 +1,29 @@
+[
+  {
+    "kind": "AGENT",
+    "displayName": "chat-concierge-agent",
+    "stableId": "litellm:agent/chat-concierge",
+    "ownerHint": "alice@acme.example",
+    "dataClasses": ["CUSTOMER_PII"],
+    "resourceRefs": ["model:local-qwen"],
+    "firstSeenAt": "2026-08-08T00:00:00.000Z"
+  },
+  {
+    "kind": "AGENT",
+    "displayName": "ticket-triage-agent",
+    "stableId": "litellm:agent/ticket-triage",
+    "ownerHint": "bob@acme.example",
+    "dataClasses": [],
+    "resourceRefs": ["model:local-qwen"],
+    "firstSeenAt": "2026-08-08T00:00:00.000Z"
+  },
+  {
+    "kind": "MODEL",
+    "displayName": "local-qwen (LiteLLM)",
+    "stableId": "litellm:model/local-qwen",
+    "ownerHint": null,
+    "dataClasses": [],
+    "resourceRefs": [],
+    "firstSeenAt": "2026-08-08T00:00:00.000Z"
+  }
+]

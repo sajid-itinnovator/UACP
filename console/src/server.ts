@@ -67,7 +67,8 @@ createServer(async (request, response) => {
   // Reverse-proxy /api/<service>/* to the backend service, mirroring
   // vite.config.ts's dev-server proxy so API calls also work when this
   // server is what's actually running (docker-compose, `npm run start`).
-  const apiMatch = request.url?.match(/^\/api\/([^/?]+)(\/.*)?$/);
+  const requestUrl = new URL(request.url ?? "/", "http://internal");
+  const apiMatch = requestUrl.pathname.match(/^\/api\/([^/]+)(\/.*)?$/);
   if (apiMatch) {
     const [, service, rest] = apiMatch;
     const target = API_PROXY_TARGETS[service];
@@ -76,7 +77,7 @@ createServer(async (request, response) => {
       response.end(JSON.stringify({ error: `Unknown backend service: ${service}` }));
       return;
     }
-    const targetUrl = new URL((rest || "/") + (request.url!.includes("?") ? "?" + request.url!.split("?")[1] : ""), target);
+    const targetUrl = new URL((rest || "/") + requestUrl.search, target);
     const proxyReq = httpRequest(
       targetUrl,
       { method: request.method, headers: { ...request.headers, host: targetUrl.host } },

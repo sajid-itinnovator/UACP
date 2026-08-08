@@ -11,12 +11,15 @@ import {
   globalSearch,
 } from './api.js';
 import { state, getState, setState, updateState, subscribe, addToast, removeToast, resetState } from './state.js';
-import { 
-  renderCommandCenter, 
-  renderRegistry, 
-  renderPolicy, 
-  renderObservability, 
+import {
+  renderCommandCenter,
+  renderRegistry,
+  renderPolicy,
+  renderObservability,
   renderSecurity,
+  renderAuditLog,
+  filterAuditLog,
+  renderEvidenceDrawer,
   renderEntryDrawer,
   renderFindingDrawer,
   renderTraceWaterfall,
@@ -45,6 +48,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'policy', label: 'Policy Loom', icon: 'M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z', badge: null },
   { id: 'observability', label: 'Observability Matrix', icon: 'M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z', badge: null },
   { id: 'security', label: 'Security Crucible', icon: 'M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z', badge: null },
+  { id: 'audit-log', label: 'Audit Log', icon: 'M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z', badge: null },
 ];
 
 // ============================================
@@ -84,6 +88,7 @@ declare global {
     navigateTo: (pageId: string) => void;
     openEntryDrawer: (entryId: string) => void;
     openFindingDrawer: (findingId: string) => void;
+    openEvidenceDrawer: (eventId: string) => void;
     selectTrace: (traceId: string) => void;
     compilePolicy: () => void;
     pushPolicy: () => void;
@@ -169,6 +174,10 @@ async function renderPage(pageId: string): Promise<void> {
         break;
       case 'security':
         elements.pageContent.innerHTML = renderSecurity();
+        break;
+      case 'audit-log':
+        elements.pageContent.innerHTML = renderAuditLog();
+        setupAuditLogListeners();
         break;
     }
   } catch (error) {
@@ -281,13 +290,22 @@ function setupObservabilityListeners(): void {
   // Trace list click handlers are inline in the HTML
 }
 
+function setupAuditLogListeners(): void {
+  const search = document.getElementById('audit-search') as HTMLInputElement;
+  const platformFilter = document.getElementById('audit-platform-filter') as HTMLSelectElement;
+  const decisionFilter = document.getElementById('audit-decision-filter') as HTMLSelectElement;
+  search?.addEventListener('input', debounce(() => filterAuditLog(), 200));
+  platformFilter?.addEventListener('change', () => filterAuditLog());
+  decisionFilter?.addEventListener('change', () => filterAuditLog());
+}
+
 // ============================================
 // Drawer Management
 // ============================================
 
 function openDrawer(): void {
   updateState({ drawerOpen: true });
-  elements.rightDrawer.classList.remove('translate-x-full');
+  elements.rightDrawer.classList.remove('translate-x-full', 'lg:translate-x-full');
   elements.rightDrawer.setAttribute('aria-hidden', 'false');
   elements.drawerOverlay.classList.add('visible');
   elements.drawerOverlay.setAttribute('aria-hidden', 'false');
@@ -296,7 +314,7 @@ function openDrawer(): void {
 
 function closeDrawer(): void {
   updateState({ drawerOpen: false, drawerContent: null });
-  elements.rightDrawer.classList.add('translate-x-full');
+  elements.rightDrawer.classList.add('translate-x-full', 'lg:translate-x-full');
   elements.rightDrawer.setAttribute('aria-hidden', 'true');
   elements.drawerOverlay.classList.remove('visible');
   elements.drawerOverlay.setAttribute('aria-hidden', 'true');
@@ -331,6 +349,18 @@ function openFindingDrawer(findingId: string): void {
   });
   elements.drawerTitle.textContent = finding.findingType;
   elements.drawerContent.innerHTML = renderFindingDrawer(finding);
+  openDrawer();
+}
+
+function openEvidenceDrawer(eventId: string): void {
+  const { evidenceRecords } = getState();
+  const record = evidenceRecords.find(r => r.event_id === eventId);
+  if (!record) return;
+
+  const title = `Evidence · ${record.platform}`;
+  updateState({ drawerTitle: title, drawerContent: renderEvidenceDrawer(record) });
+  elements.drawerTitle.textContent = title;
+  elements.drawerContent.innerHTML = renderEvidenceDrawer(record);
   openDrawer();
 }
 
@@ -844,6 +874,7 @@ async function init(): Promise<void> {
 window.navigateTo = navigateTo;
 window.openEntryDrawer = openEntryDrawer;
 window.openFindingDrawer = openFindingDrawer;
+window.openEvidenceDrawer = openEvidenceDrawer;
 window.selectTrace = selectTrace;
 window.compilePolicy = compilePolicy;
 window.pushPolicy = pushPolicy;

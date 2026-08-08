@@ -752,6 +752,176 @@ function renderTraceList(): string {
 }
 
 // ============================================
+// Audit Log Page
+// ============================================
+
+const DECISION_PILL: Record<string, string> = {
+  ALLOW: 'status-active',
+  DENY: 'status-danger',
+};
+
+function auditPlatforms(): string[] {
+  return [...new Set(getState().evidenceRecords.map(r => r.platform))].sort();
+}
+
+export function renderAuditLog(): string {
+  const { evidenceChains } = getState();
+  const platforms = auditPlatforms();
+
+  return `
+    <div class="fade-in">
+      <div class="stat-card p-4 mb-6">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="font-semibold text-text-primary">Chain Integrity</h3>
+          <span class="text-xs text-text-muted">Tamper-evident: each record's hash covers the previous record's hash</span>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          ${
+            Object.keys(evidenceChains).length === 0
+              ? `<span class="text-sm text-text-muted">No chains verified yet</span>`
+              : Object.entries(evidenceChains).map(([platform, result]) => `
+                  <span class="status-pill ${result.valid ? 'status-active' : 'status-danger'}" title="${result.chainLength} records, genesis ${result.genesisHash.slice(0, 12)}...">
+                    ${platform}: ${result.valid ? 'VALID' : 'BROKEN'} (${result.chainLength})
+                  </span>
+                `).join('')
+          }
+        </div>
+      </div>
+
+      <div class="stat-card p-4">
+        <div class="flex flex-col sm:flex-row gap-3 mb-4">
+          <input
+            type="search"
+            id="audit-search"
+            placeholder="Search by agent, principal, or decision ID..."
+            class="flex-1 glass rounded-xl px-4 py-2.5 text-sm outline-none border border-border-light"
+            autocomplete="off"
+          >
+          <select id="audit-platform-filter" class="text-sm glass rounded-lg px-3 py-2 border border-border-light outline-none">
+            <option value="">All Platforms</option>
+            ${platforms.map(p => `<option value="${p}">${p}</option>`).join('')}
+          </select>
+          <select id="audit-decision-filter" class="text-sm glass rounded-lg px-3 py-2 border border-border-light outline-none">
+            <option value="">All Decisions</option>
+            <option value="ALLOW">ALLOW</option>
+            <option value="DENY">DENY</option>
+          </select>
+        </div>
+        <div class="overflow-x-auto max-h-[500px] overflow-y-auto scrollbar-thin">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Platform</th>
+                <th>Agent</th>
+                <th>Decision</th>
+                <th>Control</th>
+                <th>Hash</th>
+              </tr>
+            </thead>
+            <tbody id="audit-log-rows">
+              ${renderAuditRows(getState().evidenceRecords)}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderAuditRows(records: import('./types.js').EvidenceRecord[]): string {
+  if (records.length === 0) {
+    return `<tr><td colspan="6" class="text-center text-text-muted py-6">No evidence recorded yet</td></tr>`;
+  }
+  const { registryEntries } = getState();
+  return records
+    .slice()
+    .sort((a, b) => new Date(b.occurred_at).getTime() - new Date(a.occurred_at).getTime())
+    .map(r => {
+      const entry = registryEntries.find(e => e.entry_id === r.entry_id);
+      const agentName = entry?.display_name ?? (r.body?.agentName as string | undefined) ?? '—';
+      const decision = (r.body?.decision as string | undefined) ?? '—';
+      const controlId = (r.body?.controlId as string | undefined) ?? '—';
+      return `
+        <tr class="trace-row cursor-pointer" onclick="openEvidenceDrawer('${r.event_id}')">
+          <td class="text-text-muted text-xs">${formatRelativeTime(r.occurred_at)}</td>
+          <td class="text-text-muted">${r.platform}</td>
+          <td class="font-medium text-text-primary">${agentName}</td>
+          <td><span class="status-pill ${DECISION_PILL[decision] ?? 'status-info'}">${decision}</span></td>
+          <td class="text-text-muted text-xs font-mono">${controlId}</td>
+          <td class="text-text-muted text-xs font-mono">${r.hash ? r.hash.slice(0, 12) + '…' : '—'}</td>
+        </tr>
+      `;
+    })
+    .join('');
+}
+
+export function filterAuditLog(): void {
+  const search = (document.getElementById('audit-search') as HTMLInputElement)?.value.toLowerCase() ?? '';
+  const platform = (document.getElementById('audit-platform-filter') as HTMLSelectElement)?.value ?? '';
+  const decision = (document.getElementById('audit-decision-filter') as HTMLSelectElement)?.value ?? '';
+  const { evidenceRecords, registryEntries } = getState();
+
+  const filtered = evidenceRecords.filter(r => {
+    if (platform && r.platform !== platform) return false;
+    if (decision && r.body?.decision !== decision) return false;
+    if (search) {
+      const entry = registryEntries.find(e => e.entry_id === r.entry_id);
+      const haystack = [
+        entry?.display_name,
+        r.body?.agentName,
+        r.principal_id,
+        r.decision_id,
+      ].filter(Boolean).join(' ').toLowerCase();
+      if (!haystack.includes(search)) return false;
+    }
+    return true;
+  });
+
+  const rowsEl = document.getElementById('audit-log-rows');
+  if (rowsEl) rowsEl.innerHTML = renderAuditRows(filtered);
+}
+
+export function renderEvidenceDrawer(record: import('./types.js').EvidenceRecord): string {
+  const { registryEntries } = getState();
+  const entry = registryEntries.find(e => e.entry_id === record.entry_id);
+  const decision = (record.body?.decision as string | undefined) ?? '—';
+
+  return `
+    <div class="space-y-4">
+      <div class="flex items-center gap-2">
+        <span class="status-pill ${DECISION_PILL[decision] ?? 'status-info'}">${decision}</span>
+        <span class="text-xs text-text-muted">${record.platform}</span>
+      </div>
+      <div class="grid grid-cols-2 gap-4 text-sm">
+        <div><p class="text-text-muted">Agent</p><p>${entry?.display_name ?? record.body?.agentName ?? '—'}</p></div>
+        <div><p class="text-text-muted">Occurred</p><p>${formatRelativeTime(record.occurred_at)}</p></div>
+        <div><p class="text-text-muted">Principal ID</p><p class="font-mono text-xs">${record.principal_id ?? '—'}</p></div>
+        <div><p class="text-text-muted">Delegation ID</p><p class="font-mono text-xs">${record.delegation_id ?? '—'}</p></div>
+        <div><p class="text-text-muted">Decision ID</p><p class="font-mono text-xs">${record.decision_id ?? '—'}</p></div>
+        <div><p class="text-text-muted">Event Type</p><p>${record.event_type}</p></div>
+      </div>
+      ${
+        record.seq
+          ? `<div class="text-sm">
+              <p class="text-text-muted mb-1">Hash chain position</p>
+              <div class="code-block text-[11px]">
+                <p>seq: ${record.seq}</p>
+                <p class="truncate">prev_hash: ${record.prev_hash}</p>
+                <p class="truncate">hash: ${record.hash}</p>
+              </div>
+            </div>`
+          : ''
+      }
+      <div class="text-sm">
+        <p class="text-text-muted mb-1">Full record</p>
+        <div class="code-block text-[11px] overflow-x-auto"><code>${highlightJSON(formatJSONForDisplay(record.body))}</code></div>
+      </div>
+    </div>
+  `;
+}
+
+// ============================================
 // Security Crucible Page
 // ============================================
 

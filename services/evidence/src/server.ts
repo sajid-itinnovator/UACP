@@ -81,7 +81,15 @@ const server = createServer(async (request, response) => {
       const result = await verifyChain(pool, platform);
 
       response.writeHead(200, { "Content-Type": "application/json" });
-      response.end(JSON.stringify({ ...result, brokenAtSeq: result.brokenAtSeq?.toString() }));
+      response.end(JSON.stringify({
+        platform,
+        valid: result.valid,
+        chainLength: result.recordsChecked,
+        lastVerifiedAt: new Date().toISOString(),
+        brokenAtSeq: result.brokenAtSeq?.toString() ?? null,
+        genesisHash: genesisHash(platform),
+        reason: result.reason ?? null,
+      }));
       return;
     } catch (err) {
       console.error("Error in /verify:", err);

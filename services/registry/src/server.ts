@@ -37,7 +37,8 @@ const server = createServer(async (request, response) => {
     if (url.pathname === "/v1/evidence") {
       const dataClass = url.searchParams.get("dataClass");
       const { rows } = await pool.query(
-        `SELECT event_id, event_type, occurred_at, platform, entry_id, principal_id, delegation_id, decision_id, body, link_confidence
+        `SELECT event_id, event_type, occurred_at, platform, entry_id, principal_id, delegation_id, decision_id, body, link_confidence,
+                seq::text AS seq, encode(hash, 'hex') AS hash, encode(prev_hash, 'hex') AS prev_hash
          FROM evidence_record WHERE ($1::text IS NULL OR body->'dataClasses' ? $1)
          ORDER BY occurred_at DESC LIMIT 500`, [dataClass],
       );

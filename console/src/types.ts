@@ -57,6 +57,9 @@ export interface EvidenceRecord {
   decision_id: string | null;
   body: Record<string, unknown>;
   link_confidence: number;
+  seq?: string;
+  hash?: string;
+  prev_hash?: string;
 }
 
 export interface LlmHealth {

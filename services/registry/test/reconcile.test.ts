@@ -7,7 +7,13 @@ import { confirmPendingLink, listPendingLinks } from "@uacp/identity-correlation
 import { reconcileAdapter } from "../src/reconcile.js";
 import { listOpenFindings } from "../src/findings.js";
 
-const pool = new pg.Pool({ connectionString: process.env["DATABASE_URL"] });
+// Deliberately NOT process.env.DATABASE_URL — this suite TRUNCATEs
+// registry_entry and friends before every test. DATABASE_URL (from the
+// repo-root .env) points at the live demo database; running this suite
+// against it destroys real registry data on every run. See the matching
+// note in packages/evidence/test/chain.test.ts.
+const TEST_DATABASE_URL = process.env["TEST_DATABASE_URL"] ?? "postgres://uacp:uacp_dev@localhost:5432/uacp_test";
+const pool = new pg.Pool({ connectionString: TEST_DATABASE_URL });
 
 async function resetDb(): Promise<void> {
   await pool.query(

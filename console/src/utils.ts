@@ -25,7 +25,8 @@ export function formatRelativeTime(dateString: string): string {
   if (diffHours < 24) return `${diffHours}h ago`;
   if (diffDays < 7) return `${diffDays}d ago`;
   
-  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  const includeYear = date.getFullYear() !== now.getFullYear();
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: includeYear ? 'numeric' : undefined });
 }
 
 export function formatDuration(ms: number): string {
@@ -169,9 +170,9 @@ export function getColorForPlatform(platform: string): string {
     foundry: '#0078D4',
     'copilot-studio': '#6264A7',
     kong: '#00B8A9',
-    mcp: '#7C3AED',
+    mcp: '#007272',
   };
-  return colors[platform] || '#64748B';
+  return colors[platform] || '#737373';
 }
 
 export function sleep(ms: number): Promise<void> {
@@ -209,5 +210,5 @@ export function getContrastColor(hexColor: string): string {
   // Calculate luminance
   const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
   
-  return luminance > 0.5 ? '#0F172A' : '#F8FAFC';
+  return luminance > 0.5 ? '#333333' : '#FFFFFF';
 }

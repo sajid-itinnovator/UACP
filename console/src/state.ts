@@ -16,6 +16,7 @@ import type {
   TraceWaterfallSpan,
   TimeSeriesPoint,
   LlmHealth,
+  GatewayHealth,
 } from './types.js';
 
 export interface AppState {
@@ -28,6 +29,7 @@ export interface AppState {
   evidenceChains: Record<string, VerificationResult>;
   evidenceRecords: EvidenceRecord[];
   llmHealth: LlmHealth | null;
+  configuredGateways: GatewayHealth[];
   
   // UI State
   currentPage: string;
@@ -74,6 +76,7 @@ export const initialState: AppState = {
   evidenceChains: {},
   evidenceRecords: [],
   llmHealth: null,
+  configuredGateways: [],
 
   currentPage: 'command-center',
   sidebarOpen: false,

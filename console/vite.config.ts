@@ -29,6 +29,7 @@ export default defineConfig({
       '/api/gateway': { target: 'http://localhost:3003', changeOrigin: true, rewrite: (path) => path.replace(/^\/api\/gateway/, '') },
       '/api/telemetry': { target: 'http://localhost:3004', changeOrigin: true, rewrite: (path) => path.replace(/^\/api\/telemetry/, '') },
       '/api/litellm': { target: 'http://localhost:3006', changeOrigin: true, rewrite: (path) => path.replace(/^\/api\/litellm/, '') },
+      '/api/model-gateway': { target: 'http://localhost:3007', changeOrigin: true, rewrite: (path) => path.replace(/^\/api\/model-gateway/, '') },
     },
   },
   plugins: [

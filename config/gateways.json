@@ -1,0 +1,12 @@
+{
+  "gateways": [
+    {
+      "id": "litellm",
+      "displayName": "LiteLLM (local)",
+      "type": "openai-compatible",
+      "baseUrl": "http://host.docker.internal:4000",
+      "apiKeyEnv": "LITELLM_API_KEY",
+      "defaultModel": "local-qwen"
+    }
+  ]
+}

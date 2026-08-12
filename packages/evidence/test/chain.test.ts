@@ -8,7 +8,15 @@ import { appendEvidence, genesisHash, verifyChain } from "../src/chain.js";
 // transaction and locking behaviour, so it is deliberately not mocked
 // (LLD §2.8: "an adapter that only passes against fixtures has not been
 // tested" applies just as much to this).
-const pool = new pg.Pool({ connectionString: process.env["DATABASE_URL"] });
+//
+// Deliberately NOT process.env.DATABASE_URL: this suite TRUNCATEs
+// evidence_record and leaves deliberately-corrupted rows behind between
+// runs. DATABASE_URL (from the repo-root .env) points at the live demo
+// database — pointing this at it silently destroys demo data every test
+// run. TEST_DATABASE_URL must be a separate database (see db/migrate.ts;
+// `DATABASE_URL=postgres://.../uacp_test npm run migrate` sets one up).
+const TEST_DATABASE_URL = process.env["TEST_DATABASE_URL"] ?? "postgres://uacp:uacp_dev@localhost:5432/uacp_test";
+const pool = new pg.Pool({ connectionString: TEST_DATABASE_URL });
 
 async function truncateEvidence(): Promise<void> {
   await pool.query("TRUNCATE evidence_record");

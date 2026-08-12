@@ -121,6 +121,26 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
+  # Generic multi-gateway chat proxy — reads config/gateways.json, so adding
+  # a new gateway is a config-file edit, not a new service. Sits alongside
+  # litellm-gateway rather than replacing it.
+  model-gateway:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: ["npm", "run", "start", "--workspace=services/model-gateway"]
+    environment:
+      PORT: 3007
+      DATABASE_URL: postgres://uacp:uacp_dev@postgres:5432/uacp_demo
+      LITELLM_API_KEY: sk-1234
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "3007:3007"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
   console:
     build:
       context: .

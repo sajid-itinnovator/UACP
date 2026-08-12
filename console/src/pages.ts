@@ -95,7 +95,7 @@ export function renderCommandCenter(): string {
     .slice(0, 4)
     .map(d => ({
       ...d,
-      statusClass: d.state === 'PUSHED' ? 'status-active' : d.state === 'FAILED' ? 'status-danger' : 'status-warning',
+      statusClass: d.state === 'APPLIED' ? 'status-active' : 'status-danger',
     }));
 
   return `
@@ -123,10 +123,9 @@ export function renderCommandCenter(): string {
         <!-- Live Routing Map -->
         <div class="stat-card p-6 lg:col-span-2">
           <div class="flex items-center justify-between mb-6">
-            <h3 class="text-lg font-semibold text-text-primary">Live Routing Map</h3>
+            <h3 class="text-lg font-semibold text-text-primary">Routing Map</h3>
             <div class="flex items-center gap-2">
-              <span class="live-indicator" aria-hidden="true"></span>
-              <span class="status-pill status-active text-xs">LIVE</span>
+              <span class="status-pill status-inactive text-xs" title="Illustrative topology, not derived from live traffic">DEMO DATA</span>
             </div>
           </div>
           <div class="relative h-64 rounded-xl bg-white/30 p-4">
@@ -229,9 +228,9 @@ export function renderCommandCenter(): string {
               />
               <defs>
                 <linearGradient id="risk-gradient" x1="0%" y1="0%" x2="100%" y2="0%">
-                  <stop offset="0%" stop-color="#14B8A6"/>
-                  <stop offset="50%" stop-color="#F59E0B"/>
-                  <stop offset="100%" stop-color="#EF4444"/>
+                  <stop offset="0%" stop-color="#28B482"/>
+                  <stop offset="50%" stop-color="#FDBB31"/>
+                  <stop offset="100%" stop-color="#DC2A2A"/>
                 </linearGradient>
               </defs>
             </svg>
@@ -462,7 +461,7 @@ export function renderPolicy(): string {
             <p class="text-sm text-text-muted">Active Rules</p>
           </div>
           <div class="glass rounded-xl p-4 text-center">
-            <p class="text-2xl font-bold text-text-primary">${policyDeployments.filter(d => d.state === 'PUSHED').length}</p>
+            <p class="text-2xl font-bold text-text-primary">${policyDeployments.filter(d => d.state === 'APPLIED').length}</p>
             <p class="text-sm text-text-muted">Gateways Synced</p>
           </div>
           <div class="glass rounded-xl p-4 text-center">
@@ -477,8 +476,8 @@ export function renderPolicy(): string {
             <div class="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
               <div><p class="text-text-muted">Version</p><p class="font-mono font-medium">${latestDeployment.bundle_version}</p></div>
               <div><p class="text-text-muted">Platform</p><p class="capitalize">${latestDeployment.platform}</p></div>
-              <div><p class="text-text-muted">State</p><p><span class="status-pill ${latestDeployment.state === 'PUSHED' ? 'status-active' : 'status-danger'}">${getStatusPillLabel(latestDeployment.state)}</span></p></div>
-              <div><p class="text-text-muted">Attestation</p><p><span class="status-pill ${latestDeployment.attestation_state === 'VERIFIED' ? 'status-active' : latestDeployment.attestation_state === 'DRIFT_DETECTED' ? 'status-warning' : 'status-inactive'}">${latestDeployment.attestation_state}</span></p></div>
+              <div><p class="text-text-muted">State</p><p><span class="status-pill ${latestDeployment.state === 'APPLIED' ? 'status-active' : 'status-danger'}">${getStatusPillLabel(latestDeployment.state)}</span></p></div>
+              <div><p class="text-text-muted">Attestation</p><p><span class="status-pill ${latestDeployment.attestation_state === 'VERIFIED' ? 'status-active' : latestDeployment.attestation_state === 'DRIFT_DETECTED' ? 'status-warning' : 'status-inactive'}">${latestDeployment.attestation_state ?? 'Not attested'}</span></p></div>
             </div>
           </div>
         ` : ''}
@@ -505,8 +504,8 @@ export function renderPolicy(): string {
                   <tr>
                     <td class="font-mono text-sm">${d.bundle_version}</td>
                     <td class="capitalize">${d.platform}</td>
-                    <td><span class="status-pill ${d.state === 'PUSHED' ? 'status-active' : d.state === 'FAILED' ? 'status-danger' : 'status-warning'}">${getStatusPillLabel(d.state)}</span></td>
-                    <td><span class="status-pill ${d.attestation_state === 'VERIFIED' ? 'status-active' : d.attestation_state === 'DRIFT_DETECTED' ? 'status-warning' : 'status-inactive'}">${d.attestation_state}</span></td>
+                    <td><span class="status-pill ${d.state === 'APPLIED' ? 'status-active' : 'status-danger'}">${getStatusPillLabel(d.state)}</span></td>
+                    <td><span class="status-pill ${d.attestation_state === 'VERIFIED' ? 'status-active' : d.attestation_state === 'DRIFT_DETECTED' ? 'status-warning' : 'status-inactive'}">${d.attestation_state ?? 'Not attested'}</span></td>
                     <td class="text-text-muted">${formatRelativeTime(d.pushed_at)}</td>
                     <td class="font-mono text-xs text-text-muted">${d.artifact_hash.slice(0, 16)}…</td>
                   </tr>
@@ -620,6 +619,63 @@ function renderSystemHealth(): string {
   `;
 }
 
+// ============================================
+// Gateway Registry Page
+// ============================================
+
+export function renderGatewayRegistry(): string {
+  const { configuredGateways, registryEntries } = getState();
+
+  return `
+    <div class="fade-in">
+      <div class="stat-card p-6 mb-6">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h3 class="font-semibold text-text-primary">Configured Gateways</h3>
+            <p class="text-xs text-text-muted mt-1">Every gateway here is a real, governed platform — registered in Registry Constellation, subject to the same delegation checks, evidence recording, and audit trail as any other platform.</p>
+          </div>
+          <button class="btn-secondary text-xs px-3 py-1.5 whitespace-nowrap" onclick="toggleAddGatewayForm()">+ Add Gateway</button>
+        </div>
+        ${
+          configuredGateways.length === 0
+            ? `<div class="empty-state"><p class="text-sm text-text-muted">No gateways configured</p></div>`
+            : `<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                ${configuredGateways.map(gw => {
+                  const pill = gw.status === 'ok' ? 'status-active' : gw.status === 'degraded' ? 'status-warning' : 'status-danger';
+                  const componentCount = registryEntries.filter(e => e.platform === gw.id).length;
+                  return `
+                    <div class="node-card p-4">
+                      <div class="flex items-center justify-between mb-1">
+                        <span class="text-sm font-semibold text-text-primary truncate">${gw.displayName}</span>
+                        <span class="status-pill ${pill} text-[10px]">${gw.status.toUpperCase()}</span>
+                      </div>
+                      <p class="text-xs text-text-muted truncate" title="${gw.model}">${gw.model}</p>
+                      <p class="text-xs text-text-muted mt-1">${gw.reachable ? `${gw.latencyMs}ms` : (gw.error ?? 'Unreachable')}</p>
+                      <p class="text-xs text-text-muted mt-2 pt-2 border-t border-border-light/50">${componentCount} registry component${componentCount === 1 ? '' : 's'}</p>
+                    </div>
+                  `;
+                }).join('')}
+              </div>`
+        }
+        <div id="add-gateway-form" class="hidden mt-4 pt-4 border-t border-border-light space-y-2">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <input id="gw-id" placeholder="ID (e.g. hermes)" class="glass rounded-lg px-3 py-2 text-sm border border-border-light outline-none" autocomplete="off">
+            <input id="gw-name" placeholder="Display name" class="glass rounded-lg px-3 py-2 text-sm border border-border-light outline-none" autocomplete="off">
+            <input id="gw-baseurl" placeholder="Base URL, e.g. http://host.docker.internal:8080" class="glass rounded-lg px-3 py-2 text-sm border border-border-light outline-none sm:col-span-2" autocomplete="off">
+            <input id="gw-model" placeholder="Default model" class="glass rounded-lg px-3 py-2 text-sm border border-border-light outline-none" autocomplete="off">
+            <input id="gw-apikey" type="password" placeholder="API key" class="glass rounded-lg px-3 py-2 text-sm border border-border-light outline-none" autocomplete="off">
+          </div>
+          <p class="text-xs text-text-muted">Must be OpenAI-compatible (POST /v1/chat/completions). Session-only — not written to config/gateways.json, lost when model-gateway restarts.</p>
+          <div class="flex gap-2">
+            <button class="btn-primary text-sm px-4 py-2" onclick="submitAddGateway()">Add Gateway</button>
+            <button class="btn-ghost text-sm px-4 py-2" onclick="toggleAddGatewayForm()">Cancel</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 function renderTokenUsage(): string {
   const usage = getAgentTokenUsage();
   const totalTokens = usage.reduce((sum, u) => sum + u.totalTokens, 0);
@@ -677,6 +733,10 @@ export function renderObservability(): string {
       ${renderTokenUsage()}
 
       <!-- Timeline Scrubber -->
+      <div class="flex items-center justify-between mb-3 mt-2">
+        <h3 class="font-semibold text-text-primary">Distributed Traces</h3>
+        <span class="status-pill status-inactive text-xs" title="Sample data illustrating the trace-waterfall view; not yet wired to real spans">DEMO DATA</span>
+      </div>
       <div class="stat-card p-4 mb-6">
         <div class="flex items-center gap-4">
           <div class="flex-1 h-2 bg-gray-100 rounded-full relative">
@@ -955,9 +1015,9 @@ export function renderSecurity(): string {
               />
               <defs>
                 <linearGradient id="risk-gradient" x1="0%" y1="0%" x2="100%" y2="0%">
-                  <stop offset="0%" stop-color="#14B8A6"/>
-                  <stop offset="50%" stop-color="#F59E0B"/>
-                  <stop offset="100%" stop-color="#EF4444"/>
+                  <stop offset="0%" stop-color="#28B482"/>
+                  <stop offset="50%" stop-color="#FDBB31"/>
+                  <stop offset="100%" stop-color="#DC2A2A"/>
                 </linearGradient>
               </defs>
             </svg>
@@ -979,6 +1039,10 @@ export function renderSecurity(): string {
           </div>
           
           <div class="w-full space-y-2 text-sm mt-4 pt-4 border-t border-border-light">
+            <div class="flex items-center justify-between mb-1">
+              <span class="text-xs text-text-muted uppercase tracking-wide">Threat Signals</span>
+              <span class="status-pill status-inactive text-[10px]" title="Sample data, not derived from real detections">DEMO DATA</span>
+            </div>
             <div class="flex justify-between"><span>Prompt Injection</span><span class="font-medium text-danger">3 detected</span></div>
             <div class="flex justify-between"><span>Data Leakage</span><span class="font-medium text-warning">1 potential</span></div>
             <div class="flex justify-between"><span>Policy Violations</span><span class="font-medium text-accent">0</span></div>
@@ -987,7 +1051,10 @@ export function renderSecurity(): string {
 
         <!-- Historical Trend -->
         <div class="lg:col-span-2 stat-card p-6">
-          <h3 class="font-semibold mb-4 text-text-primary">Risk Trend (7 days)</h3>
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="font-semibold text-text-primary">Risk Trend (7 days)</h3>
+            <span class="status-pill status-inactive text-xs" title="Illustrative trend; risk-score history isn't tracked yet">DEMO DATA</span>
+          </div>
           <div class="h-64 relative">
             ${renderRiskTrendChart()}
             <div class="absolute bottom-4 left-4 right-4 flex justify-between text-xs text-text-muted">
@@ -998,7 +1065,10 @@ export function renderSecurity(): string {
 
         <!-- Eval Runner -->
         <div class="lg:col-span-1 stat-card p-6">
-          <h3 class="font-semibold mb-4 text-text-primary">Automated Evals</h3>
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="font-semibold text-text-primary">Automated Evals</h3>
+            <span class="status-pill status-inactive text-xs" title="Sample results; the suite doesn't run yet">DEMO DATA</span>
+          </div>
           <div class="space-y-3">
             <button id="run-eval-btn" class="btn-primary w-full py-4" onclick="runEvalSuite()">
               <svg class="w-5 h-5 inline mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -1018,7 +1088,10 @@ export function renderSecurity(): string {
 
         <!-- Vulnerability Feed -->
         <div class="lg:col-span-2 stat-card p-6">
-          <h3 class="font-semibold mb-4 text-text-primary">Vulnerability Feed</h3>
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="font-semibold text-text-primary">Vulnerability Feed</h3>
+            <span class="status-pill status-inactive text-xs" title="Sample findings, not derived from live scans">DEMO DATA</span>
+          </div>
           <div class="space-y-3 max-h-96 overflow-y-auto scrollbar-thin">
             ${[
               { type: 'Prompt Injection', severity: 'HIGH', agent: 'claims-triage-agent', detail: 'Ignored system prompt via encoded payload', time: '2 min ago' },
@@ -1067,18 +1140,18 @@ function renderRiskTrendChart(): string {
     <svg viewBox="0 0 600 200" class="w-full h-full" preserveAspectRatio="none">
       <defs>
         <linearGradient id="trend-fill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#7C3AED" stop-opacity="0.3"/>
-          <stop offset="100%" stop-color="#7C3AED" stop-opacity="0"/>
+          <stop offset="0%" stop-color="#007272" stop-opacity="0.3"/>
+          <stop offset="100%" stop-color="#007272" stop-opacity="0"/>
         </linearGradient>
       </defs>
       <path d="${fillPathData}" fill="url(#trend-fill)"/>
-      <path d="${pathData}" fill="none" stroke="#7C3AED" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="${pathData}" fill="none" stroke="#007272" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
       ${points.map((v, i) => {
         const x = 20 + (i * (560 / 20));
         const y = 180 - (v / 100) * 120;
         const isLow = i === points.length - 1;
         const isMin = v === Math.min(...points);
-        return `<circle cx="${x}" cy="${y}" r="${isLow || isMin ? 6 : 4}" fill="${isLow ? '#14B8A6' : isMin ? '#EF4444' : '#7C3AED'}" opacity="${isLow || isMin ? 1 : 0.6}"/>`;
+        return `<circle cx="${x}" cy="${y}" r="${isLow || isMin ? 6 : 4}" fill="${isLow ? '#28B482' : isMin ? '#DC2A2A' : '#007272'}" opacity="${isLow || isMin ? 1 : 0.6}"/>`;
       }).join('')}
     </svg>
   `;
@@ -1093,10 +1166,10 @@ function renderRoutingMap(): string {
     <svg viewBox="0 0 800 256" class="w-full h-full" preserveAspectRatio="xMidYMid meet">
       <defs>
         <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-          <polygon points="0 0, 10 3.5, 0 7" fill="#7C3AED" />
+          <polygon points="0 0, 10 3.5, 0 7" fill="#007272" />
         </marker>
         <marker id="arrowhead-accent" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
-          <polygon points="0 0, 10 3.5, 0 7" fill="#14B8A6" />
+          <polygon points="0 0, 10 3.5, 0 7" fill="#28B482" />
         </marker>
         <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
           <feGaussianBlur stdDeviation="3" result="coloredBlur"/>
@@ -1166,7 +1239,7 @@ export function renderEntryDrawer(entry: RegistryEntry): string {
         <div><p class="text-text-muted">Owner</p><p>${entry.owner_principal || '<span class="text-warning">Unowned</span>'}</p></div>
         <div><p class="text-text-muted">Business Owner</p><p>${entry.business_owner || '—'}</p></div>
         <div class="col-span-2"><p class="text-text-muted">Data Classes</p><p>${entry.data_classes.join(', ') || 'None'}</p></div>
-        <div class="col-span-2"><p class="text-text-muted">Resource Refs</p><p class="font-mono text-xs">${formatJSONForDisplay(entry.platform_ref)}</p></div>
+        <div class="col-span-2"><p class="text-text-muted">Platform Reference</p><p class="font-mono text-xs">${entry.platform_ref ? formatJSONForDisplay(entry.platform_ref) : 'Not available'}</p></div>
         <div class="col-span-2"><p class="text-text-muted">First Seen</p><p>${formatRelativeTime(entry.first_seen_at)}</p></div>
         <div class="col-span-2"><p class="text-text-muted">Last Seen</p><p>${formatRelativeTime(entry.last_seen_at)}</p></div>
       </div>

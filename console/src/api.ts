@@ -22,6 +22,8 @@ import type {
   EvalResult,
   TimeSeriesPoint,
   LlmHealth,
+  GatewaySummary,
+  GatewayHealth,
 } from './types.js';
 
 const API_BASE = {
@@ -31,6 +33,7 @@ const API_BASE = {
   gateway: '/api/gateway',
   telemetry: '/api/telemetry',
   litellm: '/api/litellm',
+  modelGateway: '/api/model-gateway',
 };
 
 class ApiError extends Error {
@@ -371,6 +374,38 @@ export async function checkServiceHealth(): Promise<ServiceHealth> {
 
 export async function fetchLitellmHealth(): Promise<LlmHealth> {
   return fetchJson<LlmHealth>(buildUrl(API_BASE.litellm, '/v1/health'));
+}
+
+/**
+ * Configured gateways come from services/model-gateway's own config file
+ * (config/gateways.json) — this list grows as gateways are added there, with
+ * no console code change required.
+ */
+export async function fetchConfiguredGateways(): Promise<GatewayHealth[]> {
+  const { gateways } = await fetchJson<{ gateways: GatewaySummary[] }>(buildUrl(API_BASE.modelGateway, '/v1/gateways'));
+  const healths = await Promise.allSettled(
+    gateways.map((gw) => fetchJson<GatewayHealth>(buildUrl(API_BASE.modelGateway, `/v1/gateways/${gw.id}/health`))),
+  );
+  return healths.map((result, i) =>
+    result.status === 'fulfilled'
+      ? result.value
+      : { id: gateways[i]!.id, displayName: gateways[i]!.displayName, model: gateways[i]!.model, status: 'down', reachable: false, latencyMs: null, error: 'health check failed' },
+  );
+}
+
+export interface AddGatewayInput {
+  id: string;
+  displayName: string;
+  baseUrl: string;
+  apiKey: string;
+  defaultModel: string;
+}
+
+export async function addGateway(input: AddGatewayInput): Promise<GatewaySummary> {
+  return fetchJson<GatewaySummary>(buildUrl(API_BASE.modelGateway, '/v1/gateways'), {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
 }
 
 // ============================================

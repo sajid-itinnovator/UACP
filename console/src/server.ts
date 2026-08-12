@@ -22,6 +22,7 @@ const API_PROXY_TARGETS: Record<string, string> = {
   gateway: process.env.GATEWAY_URL ?? "http://gateway:3003",
   telemetry: process.env.TELEMETRY_URL ?? "http://telemetry:3004",
   litellm: process.env.LITELLM_GATEWAY_URL ?? "http://litellm-gateway:3006",
+  "model-gateway": process.env.MODEL_GATEWAY_URL ?? "http://model-gateway:3007",
 };
 
 const mimeTypes: Record<string, string> = {

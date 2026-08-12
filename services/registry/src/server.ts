@@ -1,7 +1,8 @@
-import { createServer } from "node:http";
+import { createServer, type IncomingMessage } from "node:http";
 import { createHash } from "node:crypto";
 import { getPool } from "@uacp/shared";
-import { findByEntryId } from "./repo.js";
+import { hashPlatformRef } from "@uacp/adapter-framework";
+import { findByEntryId, findByPlatformRefHash, createEntry, setOwnerIfUnset } from "./repo.js";
 import { listOpenFindings } from "./findings.js";
 
 const port = Number(process.env.PORT ?? 3000);
@@ -10,15 +11,59 @@ const json = (response: import("node:http").ServerResponse, status: number, body
   response.end(JSON.stringify(body));
 };
 
+function parseJsonBody(request: IncomingMessage): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    let text = "";
+    request.on("data", (chunk: Buffer) => { text += chunk.toString(); });
+    request.on("end", () => {
+      try { resolve(JSON.parse(text)); } catch (error) { reject(error); }
+    });
+  });
+}
+
 const server = createServer(async (request, response) => {
   response.setHeader("Access-Control-Allow-Origin", "*");
-  if (request.method !== "GET") return json(response, 405, { error: "Method not allowed" });
+  if (request.method !== "GET" && request.method !== "POST") return json(response, 405, { error: "Method not allowed" });
   const url = new URL(request.url ?? "/", `http://${request.headers.host ?? "localhost"}`);
   const pool = getPool();
   try {
     if (url.pathname === "/health") return json(response, 200, { status: "ok" });
+
+    // Self-registration for anything added outside the adapter/discover
+    // pipeline — e.g. a gateway added through the console's "Add Gateway"
+    // form. Idempotent on (platform, nativePrincipal): calling it again for
+    // the same gateway returns the existing entry rather than erroring.
+    if (request.method === "POST" && url.pathname === "/v1/entries") {
+      const payload = (await parseJsonBody(request)) as {
+        kind?: string; displayName?: string; platform?: string; nativePrincipal?: string;
+        ownerHint?: string; dataClasses?: string[]; resourceRefs?: string[];
+      };
+      const { kind, displayName, platform, nativePrincipal, ownerHint, dataClasses, resourceRefs } = payload;
+      if (!kind || !displayName || !platform || !nativePrincipal) {
+        return json(response, 400, { error: "kind, displayName, platform, and nativePrincipal are required" });
+      }
+      const platformRefHashHex = hashPlatformRef(nativePrincipal);
+      let entry = await findByPlatformRefHash(pool, platform, platformRefHashHex);
+      if (!entry) {
+        entry = await createEntry(pool, {
+          kind: kind as never,
+          displayName,
+          platform,
+          platformRef: { id: nativePrincipal },
+          platformRefHashHex,
+          nativePrincipal,
+          dataClasses: dataClasses ?? [],
+          resourceRefs: resourceRefs ?? [],
+          firstSeenAt: new Date().toISOString(),
+          origin: "SUBMITTED",
+        });
+      }
+      if (ownerHint && !entry.ownerPrincipal) await setOwnerIfUnset(pool, entry.entryId, ownerHint);
+      return json(response, 201, entry);
+    }
+    if (request.method !== "GET") return json(response, 405, { error: "Method not allowed" });
     if (url.pathname === "/v1/entries") {
-      const { rows } = await pool.query(`SELECT entry_id, kind, display_name, platform, owner_principal, risk_tier, lifecycle_state, origin, data_classes, principal_id, first_seen_at, last_seen_at FROM registry_entry ORDER BY platform, display_name`);
+      const { rows } = await pool.query(`SELECT entry_id, kind, display_name, platform, platform_ref, owner_principal, risk_tier, lifecycle_state, origin, data_classes, principal_id, first_seen_at, last_seen_at FROM registry_entry ORDER BY platform, display_name`);
       return json(response, 200, { entries: rows });
     }
     if (url.pathname.startsWith("/v1/entries/")) {

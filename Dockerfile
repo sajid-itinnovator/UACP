@@ -14,6 +14,7 @@ COPY services ./services
 COPY console ./console
 COPY db ./db
 COPY scripts ./scripts
+COPY config ./config
 
 # Install all dependencies (including workspaces) - use legacy peer deps to avoid workspace protocol issues
 RUN npm install --legacy-peer-deps

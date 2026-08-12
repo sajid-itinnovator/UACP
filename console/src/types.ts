@@ -70,6 +70,22 @@ export interface LlmHealth {
   error?: string;
 }
 
+export interface GatewaySummary {
+  id: string;
+  displayName: string;
+  model: string;
+}
+
+export interface GatewayHealth {
+  id: string;
+  displayName: string;
+  model: string;
+  status: 'ok' | 'degraded' | 'down';
+  reachable: boolean;
+  latencyMs: number | null;
+  error?: string;
+}
+
 export interface VerificationResult {
   platform: string;
   valid: boolean;
@@ -107,10 +123,10 @@ export interface PolicyDeployment {
   platform: string;
   artifact_hash: string;
   loss_report: unknown[];
-  state: 'PUSHED' | 'FAILED' | 'ROLLED_BACK';
+  state: 'APPLIED' | 'REJECTED';
   pushed_at: string;
   last_attested_at: string | null;
-  attestation_state: 'VERIFIED' | 'DRIFT_DETECTED' | 'UNKNOWN';
+  attestation_state: 'VERIFIED' | 'DRIFT_DETECTED' | 'STALE' | 'UNATTESTABLE' | null;
 }
 
 export interface CompileResult {

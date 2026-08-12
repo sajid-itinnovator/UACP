@@ -7,6 +7,8 @@ import {
   fetchPolicyDeployments,
   fetchEvidenceRecords,
   fetchLitellmHealth,
+  fetchConfiguredGateways,
+  addGateway,
   checkServiceHealth,
   globalSearch,
 } from './api.js';
@@ -19,6 +21,7 @@ import {
   renderSecurity,
   renderAuditLog,
   filterAuditLog,
+  renderGatewayRegistry,
   renderEvidenceDrawer,
   renderEntryDrawer,
   renderFindingDrawer,
@@ -45,6 +48,7 @@ import type { NavItem, RegistryEntry, Finding, SearchResult, Toast } from './typ
 const NAV_ITEMS: NavItem[] = [
   { id: 'command-center', label: 'Command Center', icon: 'M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z', badge: null },
   { id: 'registry', label: 'Registry Constellation', icon: 'M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4', badge: null },
+  { id: 'gateway-registry', label: 'Gateway Registry', icon: 'M12 3v2.25m6.364.386l-1.591 1.591M21 12h-2.25m-.386 6.364l-1.591-1.591M12 18.75V21m-6.364-.386l1.591-1.591M3 12h2.25m.386-6.364l1.591 1.591M12 8.25a3.75 3.75 0 100 7.5 3.75 3.75 0 000-7.5z', badge: null },
   { id: 'policy', label: 'Policy Loom', icon: 'M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z', badge: null },
   { id: 'observability', label: 'Observability Matrix', icon: 'M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z', badge: null },
   { id: 'security', label: 'Security Crucible', icon: 'M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z', badge: null },
@@ -93,6 +97,8 @@ declare global {
     compilePolicy: () => void;
     pushPolicy: () => void;
     runEvalSuite: () => void;
+    toggleAddGatewayForm: () => void;
+    submitAddGateway: () => void;
     acknowledgeFinding: (findingId: string) => void;
     toggleLiveTraces: () => void;
     filterTraces: () => void;
@@ -157,6 +163,9 @@ async function renderPage(pageId: string): Promise<void> {
       case 'registry':
         elements.pageContent.innerHTML = renderRegistry();
         setupRegistryListeners();
+        break;
+      case 'gateway-registry':
+        elements.pageContent.innerHTML = renderGatewayRegistry();
         break;
       case 'policy':
         elements.pageContent.innerHTML = renderPolicy();
@@ -415,6 +424,35 @@ async function pushPolicy(): Promise<void> {
   }
 }
 
+function toggleAddGatewayForm(): void {
+  const form = document.getElementById('add-gateway-form');
+  form?.classList.toggle('hidden');
+}
+
+async function submitAddGateway(): Promise<void> {
+  const id = (document.getElementById('gw-id') as HTMLInputElement)?.value.trim();
+  const displayName = (document.getElementById('gw-name') as HTMLInputElement)?.value.trim();
+  const baseUrl = (document.getElementById('gw-baseurl') as HTMLInputElement)?.value.trim();
+  const defaultModel = (document.getElementById('gw-model') as HTMLInputElement)?.value.trim();
+  const apiKey = (document.getElementById('gw-apikey') as HTMLInputElement)?.value.trim();
+
+  if (!id || !displayName || !baseUrl || !defaultModel || !apiKey) {
+    addToast({ type: 'error', title: 'Missing fields', message: 'ID, display name, base URL, model, and API key are all required' });
+    return;
+  }
+
+  try {
+    await addGateway({ id, displayName, baseUrl, apiKey, defaultModel });
+    addToast({ type: 'success', title: 'Gateway added', message: `${displayName} is ready to use (session-only)` });
+    toggleAddGatewayForm();
+    const { fetchConfiguredGateways } = await import('./api.js');
+    updateState({ configuredGateways: await fetchConfiguredGateways() });
+    renderPage('gateway-registry');
+  } catch (error) {
+    addToast({ type: 'error', title: 'Failed to add gateway', message: error instanceof Error ? error.message : 'Unknown error' });
+  }
+}
+
 async function runEvalSuite(): Promise<void> {
   const btn = document.getElementById('run-eval-btn') as HTMLButtonElement;
   const originalHTML = btn.innerHTML;
@@ -596,7 +634,7 @@ function updateConnectionUI(status: 'connected' | 'degraded' | 'disconnected' | 
 
 async function loadAllData(): Promise<void> {
   try {
-    const [entries, findings, blindSpots, coverage, deployments, evidenceRecords, llmHealth] = await Promise.allSettled([
+    const [entries, findings, blindSpots, coverage, deployments, evidenceRecords, llmHealth, configuredGateways] = await Promise.allSettled([
       fetchRegistryEntries(),
       fetchFindings(),
       fetchBlindSpots(),
@@ -604,6 +642,7 @@ async function loadAllData(): Promise<void> {
       fetchPolicyDeployments(),
       fetchEvidenceRecords(),
       fetchLitellmHealth(),
+      fetchConfiguredGateways(),
     ]);
 
     // Load evidence chains
@@ -628,12 +667,13 @@ async function loadAllData(): Promise<void> {
       evidenceChains,
       evidenceRecords: evidenceRecords.status === 'fulfilled' ? evidenceRecords.value : [],
       llmHealth: llmHealth.status === 'fulfilled' ? llmHealth.value : null,
+      configuredGateways: configuredGateways.status === 'fulfilled' ? configuredGateways.value : [],
       loading: { registry: false, policy: false, evidence: false, coverage: false }
     });
     
     // Re-render current page if it needs data
     const { currentPage } = getState();
-    if (['command-center', 'registry', 'policy', 'security'].includes(currentPage)) {
+    if (['command-center', 'registry', 'gateway-registry', 'policy', 'security'].includes(currentPage)) {
       renderPage(currentPage);
     }
   } catch (error) {
@@ -652,9 +692,10 @@ async function refreshData(): Promise<void> {
     fetchPolicyDeploymentsFromRegistry,
     fetchEvidenceRecords,
     fetchLitellmHealth,
+    fetchConfiguredGateways,
   } = await import('./api.js');
 
-  const [entries, findings, blindSpots, coverage, deployments, evidenceRecords, llmHealth] = await Promise.allSettled([
+  const [entries, findings, blindSpots, coverage, deployments, evidenceRecords, llmHealth, configuredGateways] = await Promise.allSettled([
     fetchRegistryEntries(false),
     fetchFindings(false),
     fetchBlindSpots(false),
@@ -662,6 +703,7 @@ async function refreshData(): Promise<void> {
     fetchPolicyDeploymentsFromRegistry(false),
     fetchEvidenceRecords(),
     fetchLitellmHealth(),
+    fetchConfiguredGateways(),
   ]);
 
   // Refresh evidence
@@ -686,6 +728,7 @@ async function refreshData(): Promise<void> {
     evidenceChains,
     evidenceRecords: evidenceRecords.status === 'fulfilled' ? evidenceRecords.value : [],
     llmHealth: llmHealth.status === 'fulfilled' ? llmHealth.value : null,
+    configuredGateways: configuredGateways.status === 'fulfilled' ? configuredGateways.value : [],
   });
   
   // Re-render current page
@@ -878,6 +921,8 @@ window.openEvidenceDrawer = openEvidenceDrawer;
 window.selectTrace = selectTrace;
 window.compilePolicy = compilePolicy;
 window.pushPolicy = pushPolicy;
+window.toggleAddGatewayForm = toggleAddGatewayForm;
+window.submitAddGateway = submitAddGateway;
 window.runEvalSuite = runEvalSuite;
 window.acknowledgeFinding = acknowledgeFinding;
 window.toggleLiveTraces = toggleLiveTraces;

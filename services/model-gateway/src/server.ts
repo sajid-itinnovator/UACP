@@ -12,7 +12,7 @@ import { appendEvidence } from "@uacp/evidence";
 import { getPool, uuidv7 } from "@uacp/shared";
 
 const port = Number(process.env.PORT ?? 3007);
-const REGISTRY_URL = process.env.REGISTRY_URL ?? "http://registry:3000";
+const REGISTRY_URL = process.env.REGISTRY_URL ?? "http://127.0.0.1:3010";
 const CONFIG_PATH =
   process.env.GATEWAYS_CONFIG_PATH ?? join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "config", "gateways.json");
 // Cold calls to a local, CPU-bound model can take a while — see the note in

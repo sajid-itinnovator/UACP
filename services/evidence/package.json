@@ -4,8 +4,8 @@
   "main": "./src/server.ts",
   "types": "./src/server.ts",
   "dependencies": {
-    "@uacp/evidence": "file:../../packages/evidence",
-    "@uacp/shared": "file:../../packages/shared",
+    "@uacp/evidence": "*",
+    "@uacp/shared": "*",
     "pg": "^8.13.1"
   },
   "devDependencies": {

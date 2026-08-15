@@ -4,8 +4,8 @@
   "main": "./src/server.ts",
   "types": "./src/server.ts",
   "dependencies": {
-    "@uacp/policy": "file:../../packages/policy",
-    "@uacp/shared": "file:../../packages/shared"
+    "@uacp/policy": "*",
+    "@uacp/shared": "*"
   },
   "devDependencies": {
     "@types/node": "^22.9.0",

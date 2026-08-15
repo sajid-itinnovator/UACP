@@ -1,0 +1,6 @@
+{
+  "name": "UACP Control Plane",
+  "description": "Universal Agent Control Plane (UACP) enterprise governance, discovery, and policy management dashboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

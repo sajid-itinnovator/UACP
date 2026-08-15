@@ -135,8 +135,8 @@ export async function appendEvidence(
         input.body,
         input.linkConfidence ?? 1.0,
         seq.toString(),
-        Buffer.from(prevHash, "hex"),
-        Buffer.from(hash, "hex"),
+        "\\x" + prevHash,
+        "\\x" + hash,
       ],
     );
 

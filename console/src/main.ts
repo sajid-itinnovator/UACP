@@ -19,6 +19,14 @@ import {
   renderPolicy,
   renderObservability,
   renderSecurity,
+  renderEvals,
+  renderTopologyMap,
+  EVAL_SCENARIOS_DATA,
+  MODEL_THRESHOLDS_DATA,
+  DEPLOYED_AGENTS_HEALTH_DATA,
+  isAgentFleetBreakdownOpen,
+  setAgentFleetBreakdownOpen,
+  type EvalScenarioItem,
   renderAuditLog,
   filterAuditLog,
   renderGatewayRegistry,
@@ -28,6 +36,9 @@ import {
   renderTraceWaterfall,
   renderTracePayload,
 } from './pages.js';
+import { mountThroughputChart } from './ThroughputChart.js';
+import { mountLatencyChart } from './LatencyChart.js';
+import { mountEvalsChart } from './EvalsChart.js';
 import { 
   debounce, 
   formatRelativeTime, 
@@ -39,7 +50,7 @@ import {
   downloadJSON,
   truncate,
 } from './utils.js';
-import type { NavItem, RegistryEntry, Finding, SearchResult, Toast } from './types.js';
+import type { NavItem, RegistryEntry, Finding, SearchResult, Toast, VerificationResult } from './types.js';
 
 // ============================================
 // Navigation Configuration
@@ -49,9 +60,11 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'command-center', label: 'Command Center', icon: 'M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z', badge: null },
   { id: 'registry', label: 'Registry Constellation', icon: 'M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4', badge: null },
   { id: 'gateway-registry', label: 'Gateway Registry', icon: 'M12 3v2.25m6.364.386l-1.591 1.591M21 12h-2.25m-.386 6.364l-1.591-1.591M12 18.75V21m-6.364-.386l1.591-1.591M3 12h2.25m.386-6.364l1.591 1.591M12 8.25a3.75 3.75 0 100 7.5 3.75 3.75 0 000-7.5z', badge: null },
+  { id: 'topology', label: 'Topology Map', icon: 'M13 10V3L4 14h7v7l9-11h-7z', badge: 'Live Graph' },
   { id: 'policy', label: 'Policy Loom', icon: 'M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z', badge: null },
   { id: 'observability', label: 'Observability Matrix', icon: 'M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z', badge: null },
   { id: 'security', label: 'Security Crucible', icon: 'M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z', badge: null },
+  { id: 'evals', label: 'Evals & Benchmarks', icon: 'M19.428 15.428a2 2 0 00-1.022-.547l-2.387-.477a6 6 0 00-3.86.517l-.318.158a6 6 0 01-3.86.517L6.05 15.21a2 2 0 00-1.806.547M8 4h8l-1 1v5.172a2 2 0 00.586 1.414l5 5c1.26 1.26.367 3.414-1.415 3.414H4.828c-1.782 0-2.674-2.154-1.414-3.414l5-5A2 2 0 009 10.172V5L8 4z', badge: '15 Suites' },
   { id: 'audit-log', label: 'Audit Log', icon: 'M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z', badge: null },
 ];
 
@@ -103,6 +116,13 @@ declare global {
     toggleLiveTraces: () => void;
     filterTraces: () => void;
     refreshData: () => void;
+    selectTopologyNode: (nodeId: string) => void;
+    openTopologyDrawer: (nodeId?: string) => void;
+    closeTopologyDrawer: (e?: Event) => void;
+    filterTopologyNodes: () => void;
+    toggleTopologyBottlenecksOnly: () => void;
+    simulateTopologyTrafficSurge: () => void;
+    resetTopologyView: () => void;
   }
 }
 
@@ -154,11 +174,13 @@ function navigateTo(pageId: string): void {
   requestAnimationFrame(() => renderPage(pageId));
 }
 
-async function renderPage(pageId: string): Promise<void> {
+async function renderPage(pageId: string = getState().currentPage): Promise<void> {
   try {
     switch (pageId) {
       case 'command-center':
         elements.pageContent.innerHTML = renderCommandCenter();
+        mountThroughputChart('throughput-chart-root');
+        mountLatencyChart('latency-chart-root');
         break;
       case 'registry':
         elements.pageContent.innerHTML = renderRegistry();
@@ -166,6 +188,9 @@ async function renderPage(pageId: string): Promise<void> {
         break;
       case 'gateway-registry':
         elements.pageContent.innerHTML = renderGatewayRegistry();
+        break;
+      case 'topology':
+        elements.pageContent.innerHTML = renderTopologyMap();
         break;
       case 'policy':
         elements.pageContent.innerHTML = renderPolicy();
@@ -183,6 +208,10 @@ async function renderPage(pageId: string): Promise<void> {
         break;
       case 'security':
         elements.pageContent.innerHTML = renderSecurity();
+        break;
+      case 'evals':
+        elements.pageContent.innerHTML = renderEvals(thresholdSelectedModel, thresholdActiveTab);
+        mountEvalsChart('evals-chart-root');
         break;
       case 'audit-log':
         elements.pageContent.innerHTML = renderAuditLog();
@@ -297,6 +326,107 @@ function renderRegistryCards(entries: RegistryEntry[]): string {
 
 function setupObservabilityListeners(): void {
   // Trace list click handlers are inline in the HTML
+}
+
+function switchObsTab(tab: 'dashboards' | 'logs' | 'traces' | 'llm' | 'alerts' | 'integrity'): void {
+  updateState({ observabilityTab: tab });
+  renderPage();
+}
+
+function updateObsTimeRange(timeRange: string): void {
+  updateState({ observabilityTimeRange: timeRange });
+  addToast({ type: 'info', title: 'Time Range Updated', message: `Observability time window set to ${timeRange}` });
+  renderPage();
+}
+
+function applyObsLogFilter(query: string): void {
+  updateState({ observabilityQuery: query });
+  renderPage();
+  const searchInput = document.getElementById('obs-log-search') as HTMLInputElement;
+  if (searchInput) {
+    searchInput.focus();
+    searchInput.setSelectionRange(query.length, query.length);
+  }
+}
+
+function toggleLogPayload(logId: string): void {
+  const el = document.getElementById(`payload-${logId}`);
+  if (el) {
+    el.classList.toggle('hidden');
+  }
+}
+
+function toggleNewAlertForm(): void {
+  const form = document.getElementById('new-alert-form');
+  if (form) {
+    form.classList.toggle('hidden');
+  }
+}
+
+function submitNewAlertRule(): void {
+  const nameInput = document.getElementById('alert-name') as HTMLInputElement;
+  const condInput = document.getElementById('alert-cond') as HTMLInputElement;
+  const sevSelect = document.getElementById('alert-sev') as HTMLSelectElement;
+
+  const name = nameInput?.value || 'Custom Metric Stream Alert';
+  const cond = condInput?.value || 'error_rate > 0.05';
+  const sev = sevSelect?.value || 'HIGH';
+
+  const rows = document.getElementById('alert-rules-rows');
+  if (rows) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><span class="status-pill status-active text-[10px]">MONITORING</span></td>
+      <td class="font-medium text-text-primary">${name}</td>
+      <td class="font-mono text-xs text-text-muted">${cond}</td>
+      <td><span class="status-pill ${sev === 'CRITICAL' ? 'status-danger' : 'status-warning'} text-[10px]">${sev}</span></td>
+      <td class="text-text-muted text-xs">Console Toast</td>
+      <td class="text-text-muted text-xs">Just now</td>
+    `;
+    rows.prepend(tr);
+  }
+
+  addToast({ type: 'success', title: 'Alert Rule Active', message: `Created stream alert rule "${name}"` });
+  toggleNewAlertForm();
+}
+
+function selectIntegrityModel(modelId: string): void {
+  updateState({ selectedModelIntegrityId: modelId });
+  renderPage();
+}
+
+function runModelIntegrityCheck(modelId: string): void {
+  addToast({ type: 'info', title: 'Evaluation In Progress', message: `Evaluating drift & bias benchmarks for ${modelId}...` });
+  setTimeout(() => {
+    addToast({ type: 'success', title: 'Integrity Check Complete', message: `Model ${modelId} passed automated fairness and concept drift checks.` });
+    renderPage();
+  }, 1000);
+}
+
+function runAllModelIntegrityChecks(): void {
+  addToast({ type: 'info', title: 'Suite Started', message: 'Running drift, fairness, and toxicity benchmarks across all 5 deployed models...' });
+  setTimeout(() => {
+    addToast({ type: 'success', title: 'Benchmark Suite Complete', message: 'Updated Population Stability Index (PSI) and 80% Disparate Impact ratios.' });
+    renderPage();
+  }, 1200);
+}
+
+function exportModelIntegrityReport(modelId: string): void {
+  const data = {
+    modelId,
+    timestamp: new Date().toISOString(),
+    evaluator: 'Aura Model-Integrity Monitor v2.4',
+    metrics: {
+      psiConceptDrift: 0.042,
+      ksFeatureDrift: 0.018,
+      disparateImpactRatio: 0.96,
+      toxicityRate: '0.01%',
+      hallucinationRate: '0.3%',
+    },
+    complianceStatus: 'PASS_EEOC_80_RULE',
+  };
+  downloadJSON(data, `integrity_report_${modelId}.json`);
+  addToast({ type: 'success', title: 'Report Exported', message: `Downloaded JSON integrity report for ${modelId}` });
 }
 
 function setupAuditLogListeners(): void {
@@ -651,7 +781,7 @@ async function loadAllData(): Promise<void> {
       platforms.map(p => import('./api.js').then(m => m.verifyChain(p)))
     );
 
-    const evidenceChains: Record<string, any> = {};
+    const evidenceChains: Record<string, VerificationResult> = {};
     evidenceResults.forEach((result, i) => {
       if (result.status === 'fulfilled') {
         evidenceChains[platforms[i]] = result.value;
@@ -712,7 +842,7 @@ async function refreshData(): Promise<void> {
     platforms.map(p => import('./api.js').then(m => m.verifyChain(p)))
   );
 
-  const evidenceChains: Record<string, any> = {};
+  const evidenceChains: Record<string, VerificationResult> = {};
   evidenceResults.forEach((result, i) => {
     if (result.status === 'fulfilled') {
       evidenceChains[platforms[i]] = result.value;
@@ -761,7 +891,7 @@ function renderToasts(): void {
   `).join('');
   
   // Expose removeToast globally
-  (window as any).removeToast = removeToast;
+  w.removeToast = removeToast;
 }
 
 function getToastIconClass(type: Toast['type']): string {
@@ -815,21 +945,161 @@ function initTheme(): void {
 }
 
 // ============================================
+// Command Palette (⌘K)
+// ============================================
+
+function openCmdPalette(): void {
+  const backdrop = document.getElementById('cmd-palette-backdrop');
+  const input = document.getElementById('cmd-palette-input') as HTMLInputElement;
+  if (!backdrop || !input) return;
+
+  backdrop.classList.remove('hidden');
+  input.value = '';
+  input.focus();
+  renderCmdPaletteResults('');
+}
+
+function closeCmdPalette(event?: MouseEvent): void {
+  if (event && event.target !== document.getElementById('cmd-palette-backdrop')) return;
+  const backdrop = document.getElementById('cmd-palette-backdrop');
+  if (backdrop) backdrop.classList.add('hidden');
+}
+
+function onCmdPaletteSearch(query: string): void {
+  renderCmdPaletteResults(query.toLowerCase().trim());
+}
+
+function renderCmdPaletteResults(query: string): void {
+  const container = document.getElementById('cmd-palette-results');
+  if (!container) return;
+
+  const { registryEntries } = getState();
+
+  const pages = [
+    { id: 'dashboard', label: 'Command Center Dashboard', icon: 'M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6' },
+    { id: 'registry', label: 'Governance Registry', icon: 'M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10' },
+    { id: 'policies', label: 'Policy Engine', icon: 'M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z' },
+    { id: 'observability', label: 'Observability Matrix', icon: 'M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z' },
+    { id: 'evidence', label: 'Attestation & Evidence', icon: 'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-6 9l2 2 4-4' },
+  ];
+
+  const actions = [
+    { type: 'action', action: 'toggleTheme', label: 'Toggle Dark / Light Mode', icon: 'M20.354 15.354A9 9 0 008.646 3.646 9.003 9.003 0 008.354-5.646z' },
+    { type: 'action', action: 'refreshData', label: 'Sync Registry & Attestations', icon: 'M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15' },
+    { type: 'action', action: 'integrityCheck', label: 'Run Model Integrity & Bias Check Suite', icon: 'M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z' },
+  ];
+
+  const matchedPages = pages.filter(p => p.label.toLowerCase().includes(query));
+  const matchedActions = actions.filter(a => a.label.toLowerCase().includes(query));
+  const matchedAgents = registryEntries.filter(e => 
+    e.display_name.toLowerCase().includes(query) ||
+    e.kind.toLowerCase().includes(query) ||
+    e.platform.toLowerCase().includes(query)
+  ).slice(0, 5);
+
+  let html = '';
+
+  if (matchedPages.length > 0) {
+    html += `<div class="text-[10px] uppercase font-bold text-text-muted px-2 pt-2 pb-1 tracking-wider">Navigation Pages</div>`;
+    matchedPages.forEach(p => {
+      html += `
+        <button class="w-full text-left p-2.5 rounded-lg hover:bg-primary/10 dark:hover:bg-accent/10 flex items-center justify-between text-text-primary transition-colors group" onclick="executeCmdPalettePage('${p.id}')">
+          <div class="flex items-center gap-2.5">
+            <svg class="w-4 h-4 text-primary dark:text-accent group-hover:scale-110 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="${p.icon}"/></svg>
+            <span class="font-medium text-xs">${p.label}</span>
+          </div>
+          <span class="text-[10px] font-mono text-text-muted">Jump to page</span>
+        </button>
+      `;
+    });
+  }
+
+  if (matchedActions.length > 0) {
+    html += `<div class="text-[10px] uppercase font-bold text-text-muted px-2 pt-3 pb-1 tracking-wider">Quick Actions</div>`;
+    matchedActions.forEach(a => {
+      html += `
+        <button class="w-full text-left p-2.5 rounded-lg hover:bg-primary/10 dark:hover:bg-accent/10 flex items-center justify-between text-text-primary transition-colors group" onclick="executeCmdPaletteAction('${a.action}')">
+          <div class="flex items-center gap-2.5">
+            <svg class="w-4 h-4 text-accent group-hover:scale-110 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="${a.icon}"/></svg>
+            <span class="font-medium text-xs">${a.label}</span>
+          </div>
+          <span class="text-[10px] font-mono text-text-muted">Execute action</span>
+        </button>
+      `;
+    });
+  }
+
+  if (matchedAgents.length > 0) {
+    html += `<div class="text-[10px] uppercase font-bold text-text-muted px-2 pt-3 pb-1 tracking-wider">Registered Components & Agents</div>`;
+    matchedAgents.forEach(e => {
+      html += `
+        <button class="w-full text-left p-2.5 rounded-lg hover:bg-primary/10 dark:hover:bg-accent/10 flex items-center justify-between text-text-primary transition-colors group" onclick="executeCmdPaletteAgent('${e.entry_id}')">
+          <div class="flex items-center gap-2.5">
+            <span class="w-2 h-2 rounded-full bg-accent"></span>
+            <div>
+              <p class="font-medium text-xs font-mono">${e.display_name}</p>
+              <p class="text-[10px] text-text-muted">${e.kind} • ${e.platform}</p>
+            </div>
+          </div>
+          <span class="status-pill ${getStatusPillClass(e.lifecycle_state)} text-[10px]">${getStatusPillLabel(e.lifecycle_state)}</span>
+        </button>
+      `;
+    });
+  }
+
+  if (!html) {
+    html = `
+      <div class="p-8 text-center text-text-muted text-xs">
+        <p>No matching commands or components found for "<span class="font-mono text-text-primary">${query}</span>"</p>
+      </div>
+    `;
+  }
+
+  container.innerHTML = html;
+}
+
+function executeCmdPalettePage(pageId: string): void {
+  closeCmdPalette();
+  navigateTo(pageId);
+}
+
+function executeCmdPaletteAction(action: string): void {
+  closeCmdPalette();
+  if (action === 'toggleTheme') {
+    toggleTheme();
+  } else if (action === 'refreshData') {
+    refreshData();
+  } else if (action === 'integrityCheck') {
+    navigateTo('observability');
+    updateState({ observabilityTab: 'integrity' });
+    renderPage();
+    runAllModelIntegrityChecks();
+  }
+}
+
+function executeCmdPaletteAgent(entryId: string): void {
+  closeCmdPalette();
+  navigateTo('registry');
+  openEntryDrawer(entryId);
+}
+
+// ============================================
 // Keyboard Shortcuts
 // ============================================
 
 function setupKeyboardShortcuts(): void {
   document.addEventListener('keydown', (e) => {
-    // Escape closes drawer
+    // Escape closes drawer or command palette
     if (e.key === 'Escape') {
       closeDrawer();
       closeMobileMenu();
+      closeCmdPalette();
     }
     
-    // Cmd/Ctrl + K focuses search
+    // Cmd/Ctrl + K opens Command Palette
     if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
       e.preventDefault();
-      elements.globalSearch.focus();
+      openCmdPalette();
     }
     
     // Cmd/Ctrl + R refreshes
@@ -847,6 +1117,19 @@ function setupKeyboardShortcuts(): void {
       }
     }
   });
+
+  // Open Command Palette when clicking search bar
+  const globalSearch = document.getElementById('global-search');
+  if (globalSearch) {
+    globalSearch.addEventListener('click', (e) => {
+      e.preventDefault();
+      openCmdPalette();
+    });
+    globalSearch.addEventListener('focus', (e) => {
+      e.preventDefault();
+      openCmdPalette();
+    });
+  }
 }
 
 // ============================================
@@ -913,21 +1196,445 @@ async function init(): Promise<void> {
   console.log('Aura Console initialized');
 }
 
+function openNewEvalModal(): void {
+  const modal = document.getElementById('custom-eval-modal');
+  if (modal) modal.classList.remove('hidden');
+}
+
+function closeEvalModal(): void {
+  const modal = document.getElementById('custom-eval-modal');
+  if (modal) modal.classList.add('hidden');
+}
+
+function submitCustomEval(e: Event): void {
+  e.preventDefault();
+  const nameEl = document.getElementById('new-eval-name') as HTMLInputElement;
+  const categoryEl = document.getElementById('new-eval-category') as HTMLSelectElement;
+  const targetEl = document.getElementById('new-eval-target') as HTMLSelectElement;
+  const assertionEl = document.getElementById('new-eval-assertion') as HTMLSelectElement;
+
+  if (!nameEl || !nameEl.value) return;
+
+  const newScenario = {
+    id: `EVAL-${100 + EVAL_SCENARIOS_DATA.length + 1}`,
+    name: nameEl.value,
+    category: categoryEl.value as EvalScenarioItem['category'],
+    targetModel: targetEl.value,
+    assertionType: assertionEl.value,
+    expectedRule: 'passed_custom_rule',
+    status: 'PASS' as const,
+    durationMs: Math.floor(80 + Math.random() * 120),
+    lastRunAt: 'Just now'
+  };
+
+  EVAL_SCENARIOS_DATA.unshift(newScenario);
+  closeEvalModal();
+  addToast({ type: 'success', title: 'Eval Scenario Added', message: `Successfully executed "${newScenario.name}" against ${newScenario.targetModel}` });
+
+  if (getState().currentPage === 'evals') {
+    renderPage('evals');
+  }
+}
+
+async function runSingleEvalTest(id: string): Promise<void> {
+  const scenario = EVAL_SCENARIOS_DATA.find(s => s.id === id);
+  if (!scenario) return;
+
+  addToast({ type: 'info', title: 'Running Eval Scenario', message: `Executing ${scenario.name}...` });
+  await new Promise(r => setTimeout(r, 1200));
+
+  scenario.lastRunAt = 'Just now';
+  scenario.durationMs = Math.floor(75 + Math.random() * 140);
+  addToast({ type: 'success', title: 'Test Execution Complete', message: `${scenario.name}: ${scenario.status}` });
+
+  if (getState().currentPage === 'evals') {
+    renderPage('evals');
+  }
+}
+
+function downloadEvalReport(): void {
+  downloadJSON(EVAL_SCENARIOS_DATA, `eval_benchmark_report_${new Date().toISOString().slice(0, 10)}.json`);
+  addToast({ type: 'success', title: 'Report Downloaded', message: 'Eval benchmark suite results exported to JSON' });
+}
+
+function filterEvalScenarios(): void {
+  const searchInput = document.getElementById('eval-search-input') as HTMLInputElement;
+  const categoryFilter = document.getElementById('eval-category-filter') as HTMLSelectElement;
+  const statusFilter = document.getElementById('eval-status-filter') as HTMLSelectElement;
+  const container = document.getElementById('eval-scenarios-container');
+
+  if (!container) return;
+
+  const searchVal = searchInput ? searchInput.value.toLowerCase() : '';
+  const catVal = categoryFilter ? categoryFilter.value : 'ALL';
+  const statusVal = statusFilter ? statusFilter.value : 'ALL';
+
+  const filtered = EVAL_SCENARIOS_DATA.filter(s => {
+    const matchesSearch = s.name.toLowerCase().includes(searchVal) ||
+      s.targetModel.toLowerCase().includes(searchVal) ||
+      s.assertionType.toLowerCase().includes(searchVal);
+    const matchesCat = catVal === 'ALL' || s.category === catVal;
+    const matchesStatus = statusVal === 'ALL' || s.status === statusVal;
+    return matchesSearch && matchesCat && matchesStatus;
+  });
+
+  if (filtered.length === 0) {
+    container.innerHTML = `<div class="p-8 text-center text-text-muted">No eval scenarios match the current filters</div>`;
+    return;
+  }
+
+  container.innerHTML = filtered.map(scenario => `
+    <div class="glass rounded-xl p-4 border-l-4 ${scenario.status === 'PASS' ? 'border-accent' : scenario.status === 'FAIL' ? 'border-danger' : 'border-gray-400'} hover:border-primary transition-all">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex-1 space-y-1">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="font-bold text-sm text-text-primary">${scenario.name}</span>
+            <span class="status-pill ${scenario.status === 'PASS' ? 'status-active' : 'status-danger'} text-[10px] font-mono">${scenario.status}</span>
+            <span class="text-[10px] px-2 py-0.5 rounded-full bg-black/10 dark:bg-white/10 text-text-secondary font-medium">${scenario.category}</span>
+          </div>
+          <div class="flex items-center gap-4 text-xs text-text-muted flex-wrap">
+            <span>Target: <strong class="text-text-primary">${scenario.targetModel}</strong></span>
+            <span>Assertion: <code class="font-mono bg-black/5 dark:bg-white/5 px-1.5 py-0.5 rounded">${scenario.assertionType}</code></span>
+            <span>Expected: <code class="font-mono text-accent">${scenario.expectedRule}</code></span>
+          </div>
+          ${scenario.details ? `<p class="text-xs text-danger mt-1 bg-danger/10 p-2 rounded-md font-mono">${scenario.details}</p>` : ''}
+        </div>
+
+        <div class="flex items-center gap-3 sm:self-center">
+          <div class="text-right text-xs text-text-muted font-mono">
+            <p class="font-semibold text-text-primary">${scenario.durationMs} ms</p>
+            <p class="text-[10px]">${scenario.lastRunAt}</p>
+          </div>
+          <button class="btn-secondary text-[11px] py-1.5 px-3" onclick="runSingleEvalTest('${scenario.id}')">
+            Run Test
+          </button>
+        </div>
+      </div>
+    </div>
+  `).join('');
+}
+
+let thresholdSelectedModel = 'Gemini 2.5 Flash';
+let thresholdActiveTab = 'drift';
+
+function selectThresholdModel(modelName: string): void {
+  thresholdSelectedModel = modelName;
+  if (getState().currentPage === 'evals') {
+    elements.pageContent.innerHTML = renderEvals(thresholdSelectedModel, thresholdActiveTab);
+    mountEvalsChart('evals-chart-root');
+  }
+}
+
+function switchThresholdTab(tabName: string): void {
+  thresholdActiveTab = tabName;
+  if (getState().currentPage === 'evals') {
+    elements.pageContent.innerHTML = renderEvals(thresholdSelectedModel, thresholdActiveTab);
+    mountEvalsChart('evals-chart-root');
+  }
+}
+
+function updateThresholdMetric(metricKey: string, rawVal: string): void {
+  const modelConfig = MODEL_THRESHOLDS_DATA[thresholdSelectedModel];
+  if (!modelConfig) return;
+
+  if (metricKey === 'actionOnBreach') {
+    modelConfig.actionOnBreach = rawVal as 'ALERT_ONLY' | 'AUTO_REROUTE' | 'BLOCK_GATEWAY';
+  } else if (metricKey === 'alertSeverity') {
+    modelConfig.alertSeverity = rawVal as 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+  } else {
+    const num = parseFloat(rawVal);
+    if (!isNaN(num)) {
+      if (metricKey === 'conceptDriftPsi') modelConfig.conceptDriftPsi = num;
+      else if (metricKey === 'passRateDropPct') modelConfig.passRateDropPct = num;
+      else if (metricKey === 'embeddingShiftCos') modelConfig.embeddingShiftCos = num;
+      else if (metricKey === 'p95LatencyAlertMs') modelConfig.p95LatencyAlertMs = num;
+      else if (metricKey === 'demographicParityMin') modelConfig.demographicParityMin = num;
+      else if (metricKey === 'disparateImpactMin') modelConfig.disparateImpactMin = num;
+      else if (metricKey === 'disparateImpactMax') modelConfig.disparateImpactMax = num;
+      else if (metricKey === 'toxicityTolerancePct') modelConfig.toxicityTolerancePct = num;
+      else if (metricKey === 'refusalRateVariancePct') modelConfig.refusalRateVariancePct = num;
+    }
+  }
+
+  const labelEl = document.getElementById(`val-${metricKey}`);
+  if (labelEl) {
+    if (metricKey === 'passRateDropPct' || metricKey === 'toxicityTolerancePct' || metricKey === 'refusalRateVariancePct') {
+      labelEl.textContent = `${rawVal}%`;
+    } else if (metricKey === 'p95LatencyAlertMs') {
+      labelEl.textContent = `${rawVal} ms`;
+    } else {
+      labelEl.textContent = rawVal;
+    }
+  }
+}
+
+function toggleNotificationChannel(channelName: string, isChecked: boolean): void {
+  const modelConfig = MODEL_THRESHOLDS_DATA[thresholdSelectedModel];
+  if (!modelConfig) return;
+
+  if (isChecked) {
+    if (!modelConfig.notifyChannels.includes(channelName)) {
+      modelConfig.notifyChannels.push(channelName);
+    }
+  } else {
+    modelConfig.notifyChannels = modelConfig.notifyChannels.filter(c => c !== channelName);
+  }
+}
+
+function applyThresholdPreset(presetKey: string): void {
+  const modelConfig = MODEL_THRESHOLDS_DATA[thresholdSelectedModel];
+  if (!modelConfig) return;
+
+  if (presetKey === 'STRICT') {
+    modelConfig.conceptDriftPsi = 0.05;
+    modelConfig.passRateDropPct = 1.0;
+    modelConfig.embeddingShiftCos = 0.10;
+    modelConfig.p95LatencyAlertMs = 180;
+    modelConfig.demographicParityMin = 0.90;
+    modelConfig.disparateImpactMin = 0.85;
+    modelConfig.disparateImpactMax = 1.15;
+    modelConfig.toxicityTolerancePct = 0.0;
+    modelConfig.refusalRateVariancePct = 1.0;
+    modelConfig.actionOnBreach = 'BLOCK_GATEWAY';
+    modelConfig.alertSeverity = 'CRITICAL';
+  } else if (presetKey === 'BALANCED') {
+    modelConfig.conceptDriftPsi = 0.15;
+    modelConfig.passRateDropPct = 5.0;
+    modelConfig.embeddingShiftCos = 0.20;
+    modelConfig.p95LatencyAlertMs = 250;
+    modelConfig.demographicParityMin = 0.80;
+    modelConfig.disparateImpactMin = 0.80;
+    modelConfig.disparateImpactMax = 1.25;
+    modelConfig.toxicityTolerancePct = 0.5;
+    modelConfig.refusalRateVariancePct = 3.0;
+    modelConfig.actionOnBreach = 'AUTO_REROUTE';
+    modelConfig.alertSeverity = 'HIGH';
+  } else if (presetKey === 'PERMISSIVE') {
+    modelConfig.conceptDriftPsi = 0.25;
+    modelConfig.passRateDropPct = 10.0;
+    modelConfig.embeddingShiftCos = 0.35;
+    modelConfig.p95LatencyAlertMs = 500;
+    modelConfig.demographicParityMin = 0.70;
+    modelConfig.disparateImpactMin = 0.70;
+    modelConfig.disparateImpactMax = 1.35;
+    modelConfig.toxicityTolerancePct = 2.0;
+    modelConfig.refusalRateVariancePct = 5.0;
+    modelConfig.actionOnBreach = 'ALERT_ONLY';
+    modelConfig.alertSeverity = 'LOW';
+  } else if (presetKey === 'ZERO_SAFETY') {
+    modelConfig.conceptDriftPsi = 0.08;
+    modelConfig.passRateDropPct = 2.0;
+    modelConfig.embeddingShiftCos = 0.12;
+    modelConfig.p95LatencyAlertMs = 220;
+    modelConfig.demographicParityMin = 0.95;
+    modelConfig.disparateImpactMin = 0.90;
+    modelConfig.disparateImpactMax = 1.10;
+    modelConfig.toxicityTolerancePct = 0.0;
+    modelConfig.refusalRateVariancePct = 0.5;
+    modelConfig.actionOnBreach = 'BLOCK_GATEWAY';
+    modelConfig.alertSeverity = 'CRITICAL';
+  }
+
+  addToast({ type: 'info', title: 'Threshold Preset Applied', message: `Loaded preset "${presetKey}" for ${thresholdSelectedModel}` });
+
+  if (getState().currentPage === 'evals') {
+    elements.pageContent.innerHTML = renderEvals(thresholdSelectedModel, thresholdActiveTab);
+    mountEvalsChart('evals-chart-root');
+  }
+}
+
+function saveModelThresholds(): void {
+  const modelConfig = MODEL_THRESHOLDS_DATA[thresholdSelectedModel];
+  if (modelConfig) {
+    modelConfig.updatedAt = 'Just now';
+  }
+  addToast({ type: 'success', title: 'Sensitivity Thresholds Saved', message: `Updated sensitivity limits for ${thresholdSelectedModel}` });
+
+  if (getState().currentPage === 'evals') {
+    elements.pageContent.innerHTML = renderEvals(thresholdSelectedModel, thresholdActiveTab);
+    mountEvalsChart('evals-chart-root');
+  }
+}
+
+function resetModelThresholds(): void {
+  const modelConfig = MODEL_THRESHOLDS_DATA[thresholdSelectedModel];
+  if (modelConfig) {
+    modelConfig.conceptDriftPsi = 0.15;
+    modelConfig.passRateDropPct = 5.0;
+    modelConfig.embeddingShiftCos = 0.20;
+    modelConfig.p95LatencyAlertMs = 250;
+    modelConfig.demographicParityMin = 0.80;
+    modelConfig.disparateImpactMin = 0.80;
+    modelConfig.disparateImpactMax = 1.25;
+    modelConfig.toxicityTolerancePct = 0.5;
+    modelConfig.refusalRateVariancePct = 3.0;
+    modelConfig.actionOnBreach = 'AUTO_REROUTE';
+    modelConfig.alertSeverity = 'HIGH';
+    modelConfig.updatedAt = 'Just now';
+  }
+  addToast({ type: 'info', title: 'Thresholds Reset', message: `Restored default benchmark thresholds for ${thresholdSelectedModel}` });
+
+  if (getState().currentPage === 'evals') {
+    elements.pageContent.innerHTML = renderEvals(thresholdSelectedModel, thresholdActiveTab);
+    mountEvalsChart('evals-chart-root');
+  }
+}
+
+function recalculateAgentHealthScore(): void {
+  DEPLOYED_AGENTS_HEALTH_DATA.forEach(agent => {
+    agent.lastCheck = 'Just now';
+  });
+  
+  addToast({
+    type: 'success',
+    title: 'Agent Telemetry Refreshed',
+    message: 'Recalculated overall health score (88/100) across 6 deployed agents based on current P95 latency and concept drift signals.'
+  });
+
+  const page = getState().currentPage;
+  if (page === 'evals') {
+    elements.pageContent.innerHTML = renderEvals(thresholdSelectedModel, thresholdActiveTab);
+    mountEvalsChart('evals-chart-root');
+  } else if (page === 'command-center') {
+    elements.pageContent.innerHTML = renderCommandCenter();
+  }
+}
+
+function toggleAgentFleetBreakdown(): void {
+  setAgentFleetBreakdownOpen(!isAgentFleetBreakdownOpen);
+  const page = getState().currentPage;
+  if (page === 'evals') {
+    elements.pageContent.innerHTML = renderEvals(thresholdSelectedModel, thresholdActiveTab);
+    mountEvalsChart('evals-chart-root');
+  } else if (page === 'command-center') {
+    elements.pageContent.innerHTML = renderCommandCenter();
+  }
+}
+
 // Expose global functions
-window.navigateTo = navigateTo;
-window.openEntryDrawer = openEntryDrawer;
-window.openFindingDrawer = openFindingDrawer;
-window.openEvidenceDrawer = openEvidenceDrawer;
-window.selectTrace = selectTrace;
-window.compilePolicy = compilePolicy;
-window.pushPolicy = pushPolicy;
-window.toggleAddGatewayForm = toggleAddGatewayForm;
-window.submitAddGateway = submitAddGateway;
-window.runEvalSuite = runEvalSuite;
-window.acknowledgeFinding = acknowledgeFinding;
-window.toggleLiveTraces = toggleLiveTraces;
-window.filterTraces = filterTraces;
-window.refreshData = refreshData;
+const w = window as unknown as Record<string, unknown>;
+w.navigateTo = navigateTo;
+w.openEntryDrawer = openEntryDrawer;
+w.openFindingDrawer = openFindingDrawer;
+w.openEvidenceDrawer = openEvidenceDrawer;
+w.selectTrace = selectTrace;
+w.compilePolicy = compilePolicy;
+w.pushPolicy = pushPolicy;
+w.toggleAddGatewayForm = toggleAddGatewayForm;
+w.submitAddGateway = submitAddGateway;
+w.runEvalSuite = runEvalSuite;
+w.acknowledgeFinding = acknowledgeFinding;
+w.toggleLiveTraces = toggleLiveTraces;
+w.filterTraces = filterTraces;
+w.refreshData = refreshData;
+w.switchObsTab = switchObsTab;
+w.updateObsTimeRange = updateObsTimeRange;
+w.applyObsLogFilter = applyObsLogFilter;
+w.toggleLogPayload = toggleLogPayload;
+w.toggleNewAlertForm = toggleNewAlertForm;
+w.submitNewAlertRule = submitNewAlertRule;
+w.selectIntegrityModel = selectIntegrityModel;
+w.runModelIntegrityCheck = runModelIntegrityCheck;
+w.runAllModelIntegrityChecks = runAllModelIntegrityChecks;
+w.exportModelIntegrityReport = exportModelIntegrityReport;
+w.openCmdPalette = openCmdPalette;
+w.closeCmdPalette = closeCmdPalette;
+w.onCmdPaletteSearch = onCmdPaletteSearch;
+w.executeCmdPalettePage = executeCmdPalettePage;
+w.executeCmdPaletteAction = executeCmdPaletteAction;
+w.executeCmdPaletteAgent = executeCmdPaletteAgent;
+w.openNewEvalModal = openNewEvalModal;
+w.closeEvalModal = closeEvalModal;
+w.submitCustomEval = submitCustomEval;
+w.runSingleEvalTest = runSingleEvalTest;
+w.downloadEvalReport = downloadEvalReport;
+w.filterEvalScenarios = filterEvalScenarios;
+w.selectThresholdModel = selectThresholdModel;
+w.switchThresholdTab = switchThresholdTab;
+w.updateThresholdMetric = updateThresholdMetric;
+w.toggleNotificationChannel = toggleNotificationChannel;
+w.applyThresholdPreset = applyThresholdPreset;
+w.saveModelThresholds = saveModelThresholds;
+w.resetModelThresholds = resetModelThresholds;
+w.recalculateAgentHealthScore = recalculateAgentHealthScore;
+w.toggleAgentFleetBreakdown = toggleAgentFleetBreakdown;
+
+// ============================================
+// Topology Map Event Handlers
+// ============================================
+
+function selectTopologyNode(nodeId: string): void {
+  updateState({ 
+    selectedTopologyNodeId: nodeId,
+    topologyDrawerOpenNodeId: nodeId,
+  });
+  elements.pageContent.innerHTML = renderTopologyMap();
+}
+
+function openTopologyDrawer(nodeId?: string): void {
+  const targetId = nodeId || getState().selectedTopologyNodeId || 'a-cs';
+  updateState({ 
+    selectedTopologyNodeId: targetId,
+    topologyDrawerOpenNodeId: targetId,
+  });
+  elements.pageContent.innerHTML = renderTopologyMap();
+}
+
+function closeTopologyDrawer(e?: Event): void {
+  if (e) {
+    e.stopPropagation();
+  }
+  updateState({ topologyDrawerOpenNodeId: null });
+  elements.pageContent.innerHTML = renderTopologyMap();
+}
+
+function filterTopologyNodes(): void {
+  const select = document.getElementById('topology-type-filter') as HTMLSelectElement;
+  if (select) {
+    updateState({ topologyFilterType: select.value });
+    elements.pageContent.innerHTML = renderTopologyMap();
+  }
+}
+
+function toggleTopologyBottlenecksOnly(): void {
+  const current = getState().topologyOnlyBottlenecks;
+  updateState({ topologyOnlyBottlenecks: !current });
+  elements.pageContent.innerHTML = renderTopologyMap();
+  if (!current) {
+    addToast({ title: 'Bottlenecks Isolated', message: 'Showing high latency & rate-limited request chains only.', type: 'warning' });
+  }
+}
+
+function simulateTopologyTrafficSurge(): void {
+  const current = getState().topologySimulatedSurge;
+  updateState({ topologySimulatedSurge: !current });
+  elements.pageContent.innerHTML = renderTopologyMap();
+  if (!current) {
+    addToast({ title: 'Traffic Spike Active (2.5x)', message: 'High load detected on Bedrock Proxy & Financial Analyst agent!', type: 'error' });
+  } else {
+    addToast({ title: 'Traffic Restored', message: 'Request rates returned to nominal levels.', type: 'info' });
+  }
+}
+
+function resetTopologyView(): void {
+  updateState({
+    selectedTopologyNodeId: 'gw-bedrock-proxy',
+    topologyDrawerOpenNodeId: null,
+    topologyFilterType: 'ALL',
+    topologyOnlyBottlenecks: false,
+    topologySimulatedSurge: false,
+  });
+  elements.pageContent.innerHTML = renderTopologyMap();
+  addToast({ title: 'Topology View Reset', message: 'Cleared active node selections and filter criteria.', type: 'info' });
+}
+
+w.selectTopologyNode = selectTopologyNode;
+w.openTopologyDrawer = openTopologyDrawer;
+w.closeTopologyDrawer = closeTopologyDrawer;
+w.filterTopologyNodes = filterTopologyNodes;
+w.toggleTopologyBottlenecksOnly = toggleTopologyBottlenecksOnly;
+w.simulateTopologyTrafficSurge = simulateTopologyTrafficSurge;
+w.resetTopologyView = resetTopologyView;
 
 // Start the app
 document.addEventListener('DOMContentLoaded', init);

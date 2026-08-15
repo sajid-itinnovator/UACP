@@ -82,7 +82,7 @@ export async function findByPlatformRefHash(
 ): Promise<RegistryEntryRow | null> {
   const { rows } = await pool.query<RegistryEntryQueryRow>(
     `SELECT ${SELECT_COLUMNS} FROM registry_entry WHERE platform = $1 AND platform_ref_hash = $2::bytea`,
-    [platform, Buffer.from(platformRefHashHex, "hex")],
+    [platform, "\\x" + platformRefHashHex],
   );
   return rows[0] ? toRow(rows[0]) : null;
 }
@@ -125,7 +125,7 @@ export async function createEntry(pool: Pool, input: CreateEntryInput): Promise<
       input.displayName,
       input.platform,
       input.platformRef,
-      Buffer.from(input.platformRefHashHex, "hex"),
+      "\\x" + input.platformRefHashHex,
       input.nativePrincipal,
       lifecycleState,
       input.origin,
@@ -166,7 +166,7 @@ export async function rehome(
      SET platform_ref = $3, platform_ref_hash = $4::bytea, native_principal = $5,
          last_seen_at = now(), miss_count = 0, version = version + 1
      WHERE entry_id = $1 AND platform = $2`,
-    [entryId, platform, platformRef, Buffer.from(platformRefHashHex, "hex"), nativePrincipal],
+    [entryId, platform, platformRef, "\\x" + platformRefHashHex, nativePrincipal],
   );
 }
 

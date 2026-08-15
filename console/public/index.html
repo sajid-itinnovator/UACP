@@ -272,6 +272,44 @@
       background: rgba(0, 114, 114, 0.06);
     }
 
+    /* OpenObserve Tab Navigation */
+    .obs-nav-tab {
+      padding: 8px 16px;
+      font-size: 0.8125rem;
+      font-weight: 500;
+      color: #737373;
+      border-radius: 12px;
+      transition: all 0.2s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+      cursor: pointer;
+      border: 1px solid transparent;
+    }
+    .obs-nav-tab:hover {
+      color: #333333;
+      background: rgba(0, 0, 0, 0.04);
+    }
+    .obs-nav-tab.active {
+      color: #007272;
+      background: rgba(0, 114, 114, 0.08);
+      border-color: rgba(0, 114, 114, 0.2);
+      font-weight: 600;
+    }
+    .dark .obs-nav-tab {
+      color: #A3A3A3;
+    }
+    .dark .obs-nav-tab:hover {
+      color: #FFFFFF;
+      background: rgba(255, 255, 255, 0.06);
+    }
+    .dark .obs-nav-tab.active {
+      color: #28B482;
+      background: rgba(40, 180, 130, 0.15);
+      border-color: rgba(40, 180, 130, 0.3);
+    }
+
     .btn-ghost.active {
       background: rgba(0, 114, 114, 0.1);
       color: #007272;
@@ -617,6 +655,127 @@
     .code-block .comment { color: #8fb3b0; }
     .code-block .property { color: #4BBED2; }
 
+    /* Dark mode override colors */
+    html.dark {
+      color-scheme: dark;
+    }
+
+    html.dark body {
+      background-color: #0B191E;
+      color: #E2ECE9;
+    }
+
+    html.dark .mesh-bg {
+      background:
+        radial-gradient(ellipse 80% 50% at 10% 10%, #0E282E 0%, transparent 50%),
+        radial-gradient(ellipse 60% 40% at 90% 20%, #082126 0%, transparent 50%),
+        radial-gradient(ellipse 70% 60% at 50% 90%, #05161A 0%, transparent 50%),
+        radial-gradient(ellipse 50% 50% at 80% 80%, #11383F 0%, transparent 50%),
+        #0B191E;
+    }
+
+    html.dark .glass {
+      background: rgba(16, 36, 42, 0.75);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      border: 1px solid rgba(40, 180, 130, 0.18);
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+    }
+
+    html.dark .glass-strong {
+      background: rgba(12, 28, 33, 0.88);
+      backdrop-filter: blur(32px);
+      -webkit-backdrop-filter: blur(32px);
+      border: 1px solid rgba(40, 180, 130, 0.22);
+      box-shadow: 0 16px 48px rgba(0, 0, 0, 0.4);
+    }
+
+    html.dark .stat-card {
+      background: rgba(16, 36, 42, 0.8);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      border: 1px solid rgba(40, 180, 130, 0.2);
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+      border-radius: 20px;
+    }
+
+    html.dark .node-card {
+      background: rgba(20, 44, 52, 0.9);
+      border: 1px solid rgba(40, 180, 130, 0.25);
+    }
+
+    html.dark .node-card:hover {
+      border-color: rgba(40, 180, 130, 0.6);
+      box-shadow: 0 0 24px rgba(40, 180, 130, 0.2);
+    }
+
+    html.dark .text-text-primary { color: #E2ECE9 !important; }
+    html.dark .text-text-secondary { color: #A8BFBA !important; }
+    html.dark .text-text-muted { color: #6F8B84 !important; }
+
+    html.dark .border-border-light { border-color: rgba(40, 180, 130, 0.15) !important; }
+    html.dark .border-border-medium { border-color: rgba(40, 180, 130, 0.3) !important; }
+
+    html.dark .data-table th {
+      background: rgba(12, 28, 33, 0.95);
+      color: #A8BFBA;
+      border-bottom: 1px solid rgba(40, 180, 130, 0.25);
+    }
+
+    html.dark .data-table td {
+      border-bottom: 1px solid rgba(40, 180, 130, 0.12);
+      color: #E2ECE9;
+    }
+
+    html.dark .data-table tbody tr:hover td {
+      background: rgba(40, 180, 130, 0.08);
+    }
+
+    html.dark .sidebar-link {
+      color: #A8BFBA;
+    }
+
+    html.dark .sidebar-link:hover {
+      background: rgba(40, 180, 130, 0.1);
+      color: #E2ECE9;
+    }
+
+    html.dark .sidebar-link.active {
+      background: rgba(40, 180, 130, 0.18);
+      color: #28B482;
+      border-left: 3px solid #28B482;
+    }
+
+    html.dark .btn-secondary {
+      background: rgba(20, 44, 52, 0.8);
+      color: #E2ECE9;
+      border-color: rgba(40, 180, 130, 0.3);
+    }
+
+    html.dark .btn-secondary:hover {
+      background: rgba(26, 56, 66, 0.95);
+      border-color: rgba(40, 180, 130, 0.5);
+    }
+
+    html.dark .btn-ghost {
+      color: #A8BFBA;
+    }
+
+    html.dark .btn-ghost:hover {
+      background: rgba(40, 180, 130, 0.12);
+      color: #28B482;
+    }
+
+    html.dark input, html.dark select, html.dark textarea {
+      background-color: rgba(12, 28, 33, 0.7);
+      color: #E2ECE9;
+      border-color: rgba(40, 180, 130, 0.25);
+    }
+
+    html.dark input::placeholder {
+      color: #6F8B84;
+    }
+
     /* Connection status */
     .connection-dot {
       width: 8px;
@@ -683,18 +842,27 @@
     <!-- Main content -->
     <main class="flex-1 flex flex-col min-w-0 lg:ml-0">
       <!-- Top bar -->
-      <header class="glass-strong border-b border-border-light/50 px-6 py-4 flex items-center justify-between sticky top-0 z-20">
+      <header class="glass-strong border-b border-border-light/50 px-6 py-3.5 flex items-center justify-between sticky top-0 z-20">
         <div class="flex items-center gap-4">
-          <button id="menu-toggle" class="lg:hidden p-2 rounded-lg glass hover:bg-gray-100" aria-label="Toggle menu" aria-expanded="false">
+          <button id="menu-toggle" class="lg:hidden p-2 rounded-lg glass hover:bg-black/5 dark:hover:bg-white/5" aria-label="Toggle menu" aria-expanded="false">
             <svg class="w-6 h-6 text-text-secondary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
             </svg>
           </button>
-          <h2 id="page-title" class="text-2xl font-bold tracking-tight text-text-primary">Command Center</h2>
+          <div>
+            <div class="flex items-center gap-2">
+              <h2 id="page-title" class="text-xl font-bold tracking-tight text-text-primary">Command Center</h2>
+              <span class="hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 text-[10px] font-mono font-semibold rounded-md bg-primary/10 text-primary dark:bg-accent/20 dark:text-accent border border-primary/20 dark:border-accent/30">
+                <span class="w-1.5 h-1.5 rounded-full bg-accent animate-pulse"></span>
+                PROD-EU-WEST-1
+              </span>
+            </div>
+            <p class="text-[11px] text-text-muted hidden sm:block">Unified Agent Governance & Control Mesh</p>
+          </div>
         </div>
 
-        <div class="flex items-center gap-4">
-          <div class="hidden sm:flex items-center gap-2 px-4 py-2.5 glass rounded-xl text-sm relative">
+        <div class="flex items-center gap-3">
+          <div class="hidden sm:flex items-center gap-2 px-3 py-1.5 glass rounded-xl text-xs relative border border-border-light">
             <svg class="w-4 h-4 text-text-muted absolute left-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
             </svg>
@@ -702,32 +870,40 @@
               type="search"
               id="global-search"
               placeholder="Search agents, policies, traces, findings..."
-              class="bg-transparent outline-none text-sm w-72 pl-10 pr-4"
+              class="bg-transparent outline-none text-xs w-64 pl-8 pr-12 text-text-primary placeholder:text-text-muted"
               aria-label="Global search"
               autocomplete="off"
             >
+            <kbd class="absolute right-2 px-1.5 py-0.5 text-[10px] font-mono font-medium text-text-muted bg-black/5 dark:bg-white/10 rounded border border-border-light">⌘K</kbd>
           </div>
 
-          <div class="flex items-center gap-2">
-            <button id="refresh-btn" class="btn-ghost p-2" aria-label="Refresh data" title="Refresh data (Cmd+R)">
-              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <div class="flex items-center gap-1.5 border-l border-border-light/60 pl-3">
+            <button id="refresh-btn" class="btn-ghost p-2 text-text-secondary hover:text-text-primary" aria-label="Refresh data" title="Refresh data (Cmd+R)">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
               </svg>
             </button>
 
-            <button id="theme-toggle" class="btn-ghost p-2" aria-label="Toggle theme" title="Toggle theme">
-              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" id="theme-icon-sun">
+            <button id="theme-toggle" class="btn-ghost p-2 text-text-secondary hover:text-text-primary" aria-label="Toggle theme" title="Toggle dark/light theme">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" id="theme-icon-sun">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z"/>
               </svg>
-              <svg class="w-5 h-5 hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24" id="theme-icon-moon">
+              <svg class="w-4 h-4 hidden" fill="none" stroke="currentColor" viewBox="0 0 24 24" id="theme-icon-moon">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20.354 15.354A9 9 0 008.646 3.646 9.003 9.003 0 008.354-5.646z"/>
               </svg>
             </button>
 
-            <div class="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center">
-              <svg class="w-5 h-5 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7 7z"/>
-              </svg>
+            <div class="flex items-center gap-2 pl-2">
+              <div class="relative">
+                <div class="w-8 h-8 rounded-lg bg-primary/10 dark:bg-accent/20 border border-primary/30 flex items-center justify-center font-bold text-xs text-primary dark:text-accent">
+                  EA
+                </div>
+                <span class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-accent border-2 border-bg-card"></span>
+              </div>
+              <div class="hidden xl:block text-left">
+                <p class="text-xs font-semibold text-text-primary leading-none">Enterprise Admin</p>
+                <p class="text-[10px] text-text-muted mt-0.5">secops@company.com</p>
+              </div>
             </div>
           </div>
         </div>
@@ -753,6 +929,35 @@
         </button>
       </div>
       <div id="drawer-content" class="flex-1 overflow-y-auto p-4 scrollbar-thin"></div>
+    </div>
+  </div>
+
+  <!-- Command Palette Modal -->
+  <div id="cmd-palette-backdrop" class="fixed inset-0 bg-black/60 backdrop-blur-md z-50 hidden flex items-start justify-center pt-20 px-4 transition-opacity" onclick="closeCmdPalette(event)">
+    <div class="glass-strong border border-border-light shadow-2xl rounded-2xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[80vh] animate-in fade-in zoom-in-95 duration-150" onclick="event.stopPropagation()">
+      <div class="p-4 border-b border-border-light flex items-center gap-3 bg-black/5 dark:bg-white/5">
+        <svg class="w-5 h-5 text-primary dark:text-accent shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/>
+        </svg>
+        <input
+          type="text"
+          id="cmd-palette-input"
+          placeholder="Type a command, jump to page, or search agents..."
+          class="bg-transparent border-none outline-none text-sm w-full text-text-primary placeholder:text-text-muted focus:ring-0"
+          oninput="onCmdPaletteSearch(this.value)"
+        />
+        <kbd class="px-2 py-1 text-[10px] font-mono font-medium text-text-muted bg-black/10 dark:bg-white/10 rounded border border-border-light">ESC</kbd>
+      </div>
+      <div id="cmd-palette-results" class="flex-1 overflow-y-auto p-2 space-y-1 text-sm scrollbar-thin">
+        <!-- Injected dynamically -->
+      </div>
+      <div class="p-3 border-t border-border-light bg-black/5 dark:bg-white/5 flex items-center justify-between text-[11px] text-text-muted">
+        <div class="flex items-center gap-3">
+          <span><kbd class="px-1 py-0.5 font-mono text-[10px] bg-black/10 dark:bg-white/10 rounded">↑↓</kbd> Navigate</span>
+          <span><kbd class="px-1 py-0.5 font-mono text-[10px] bg-black/10 dark:bg-white/10 rounded">↵</kbd> Select</span>
+        </div>
+        <span>Aura Mesh Command Palette</span>
+      </div>
     </div>
   </div>
 

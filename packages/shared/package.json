@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
+    "@electric-sql/pglite": "^0.2.16",
     "pg": "^8.13.1"
   },
   "devDependencies": {

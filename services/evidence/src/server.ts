@@ -5,6 +5,7 @@ import { genesisHash } from "../../../packages/evidence/src/chain.js";
 import type { EvidenceRecordInput } from "../../../packages/evidence/src/chain.js";
 import { Pool } from "pg";
 import { createHash } from "node:crypto";
+import { getProcessMetrics } from "@uacp/shared";
 
 const PORT = process.env.PORT || 3002;
 
@@ -173,6 +174,12 @@ const server = createServer(async (request, response) => {
       response.writeHead(503, { "Content-Type": "application/json" });
       response.end(JSON.stringify({ status: "error", database: "disconnected", error: err instanceof Error ? err.message : String(err) }));
     }
+    return;
+  }
+
+  if (request.method === "GET" && request.url === "/v1/metrics") {
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.end(JSON.stringify(await getProcessMetrics()));
     return;
   }
 

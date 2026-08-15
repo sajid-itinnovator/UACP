@@ -9,10 +9,11 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { appendEvidence } from "@uacp/evidence";
-import { getPool, uuidv7 } from "@uacp/shared";
+import { getPool, uuidv7, getProcessMetrics, withSpan } from "@uacp/shared";
 
 const port = Number(process.env.PORT ?? 3007);
 const REGISTRY_URL = process.env.REGISTRY_URL ?? "http://registry:3000";
+const TELEMETRY_URL = process.env.TELEMETRY_URL ?? "http://telemetry:3004";
 const CONFIG_PATH =
   process.env.GATEWAYS_CONFIG_PATH ?? join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "config", "gateways.json");
 // Cold calls to a local, CPU-bound model can take a while — see the note in
@@ -217,6 +218,7 @@ const server = createServer(async (request, response) => {
   const url = new URL(request.url ?? "/", "http://internal");
 
   if (request.method === "GET" && url.pathname === "/health") return json(response, 200, { status: "ok" });
+  if (request.method === "GET" && url.pathname === "/v1/metrics") return json(response, 200, await getProcessMetrics());
 
   if (request.method === "GET" && url.pathname === "/v1/gateways") {
     return json(response, 200, {
@@ -269,7 +271,10 @@ const server = createServer(async (request, response) => {
     const gw = gateways.get(call.gatewayId);
     if (!gw) return json(response, 400, { error: `Unknown gateway: ${call.gatewayId}` });
 
-    const decision = (await hasActiveDelegation(call)) ? "ALLOW" : "DENY";
+    const traceId = uuidv7();
+    const spanCtx = { traceId, platform: gw.id, entryId: call.entryId };
+    const decision = (await withSpan(TELEMETRY_URL, { ...spanCtx, name: "delegation-check" }, () => hasActiveDelegation(call)))
+      ? "ALLOW" : "DENY";
     const decisionId = uuidv7();
     const now = new Date().toISOString();
 
@@ -277,32 +282,32 @@ const server = createServer(async (request, response) => {
       const evidence = await appendEvidence(getPool(), {
         eventId: uuidv7(), eventType: "POLICY_DECISION", occurredAt: now, recordedAt: now,
         platform: gw.id, entryId: call.entryId, principalId: call.principalId,
-        delegationId: call.delegationId ?? null, decisionId,
-        body: { controlId: "UACP-PG-03", decision, enforcementPoint: "model-gateway", agentName: call.agentName, dataClasses: call.dataClasses ?? [] },
+        delegationId: call.delegationId ?? null, decisionId, traceId,
+        body: { controlId: "UACP-PG-03", decision, enforcementPoint: "model-gateway", agentName: call.agentName, dataClasses: call.dataClasses ?? [], traceId },
       });
-      return json(response, 403, { decision, decisionId, executed: false, reason: "No active delegation", evidence: { ...evidence, seq: evidence.seq.toString() } });
+      return json(response, 403, { decision, decisionId, traceId, executed: false, reason: "No active delegation", evidence: { ...evidence, seq: evidence.seq.toString() } });
     }
 
     let result: ChatResult;
     try {
-      result = await callGateway(gw, call.messages);
+      result = await withSpan(TELEMETRY_URL, { ...spanCtx, name: "llm-call", attributes: { model: gw.defaultModel } }, () => callGateway(gw, call.messages));
     } catch (error) {
       const evidence = await appendEvidence(getPool(), {
         eventId: uuidv7(), eventType: "POLICY_DECISION", occurredAt: now, recordedAt: now,
         platform: gw.id, entryId: call.entryId, principalId: call.principalId,
-        delegationId: call.delegationId ?? null, decisionId,
-        body: { controlId: "UACP-PG-03", decision, enforcementPoint: "model-gateway", agentName: call.agentName, dataClasses: call.dataClasses ?? [], executed: false, error: error instanceof Error ? error.message : String(error) },
+        delegationId: call.delegationId ?? null, decisionId, traceId,
+        body: { controlId: "UACP-PG-03", decision, enforcementPoint: "model-gateway", agentName: call.agentName, dataClasses: call.dataClasses ?? [], traceId, executed: false, error: error instanceof Error ? error.message : String(error) },
       });
-      return json(response, 502, { decision, decisionId, executed: false, error: error instanceof Error ? error.message : String(error), evidence: { ...evidence, seq: evidence.seq.toString() } });
+      return json(response, 502, { decision, decisionId, traceId, executed: false, error: error instanceof Error ? error.message : String(error), evidence: { ...evidence, seq: evidence.seq.toString() } });
     }
 
     const evidence = await appendEvidence(getPool(), {
       eventId: uuidv7(), eventType: "POLICY_DECISION", occurredAt: now, recordedAt: now,
       platform: gw.id, entryId: call.entryId, principalId: call.principalId,
-      delegationId: call.delegationId ?? null, decisionId,
-      body: { controlId: "UACP-PG-03", decision, enforcementPoint: "model-gateway", agentName: call.agentName, dataClasses: call.dataClasses ?? [], model: result.model, usage: result.usage },
+      delegationId: call.delegationId ?? null, decisionId, traceId,
+      body: { controlId: "UACP-PG-03", decision, enforcementPoint: "model-gateway", agentName: call.agentName, dataClasses: call.dataClasses ?? [], traceId, model: result.model, usage: result.usage },
     });
-    return json(response, 200, { decision, decisionId, executed: true, result: result.text, model: result.model, usage: result.usage, evidence: { ...evidence, seq: evidence.seq.toString() } });
+    return json(response, 200, { decision, decisionId, traceId, executed: true, result: result.text, model: result.model, usage: result.usage, evidence: { ...evidence, seq: evidence.seq.toString() } });
   } catch (error) {
     return json(response, 500, { error: error instanceof Error ? error.message : String(error) });
   }

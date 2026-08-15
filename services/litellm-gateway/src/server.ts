@@ -5,9 +5,10 @@
 // only difference is what happens after ALLOW.
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { appendEvidence } from "@uacp/evidence";
-import { getPool, uuidv7 } from "@uacp/shared";
+import { getPool, uuidv7, getProcessMetrics, withSpan } from "@uacp/shared";
 
 const port = Number(process.env.PORT ?? 3006);
+const TELEMETRY_URL = process.env.TELEMETRY_URL ?? "http://telemetry:3004";
 const LITELLM_URL = process.env.LITELLM_URL ?? "http://host.docker.internal:4000";
 const LITELLM_API_KEY = process.env.LITELLM_API_KEY;
 const LITELLM_MODEL = process.env.LITELLM_MODEL ?? "local-qwen";
@@ -140,6 +141,7 @@ const server = createServer(async (request, response) => {
   response.setHeader("Access-Control-Allow-Origin", "*");
   if (request.method === "GET" && request.url === "/health") return json(response, 200, { status: "ok" });
   if (request.method === "GET" && request.url === "/v1/health") return json(response, 200, await checkLiteLLMHealth());
+  if (request.method === "GET" && request.url === "/v1/metrics") return json(response, 200, await getProcessMetrics());
   if (request.method !== "POST" || request.url !== "/v1/chat") return json(response, 404, { error: "Not found" });
 
   try {
@@ -148,7 +150,10 @@ const server = createServer(async (request, response) => {
       return json(response, 400, { error: "entryId, principalId, agentName, and messages are required" });
     }
 
-    const decision = (await hasActiveDelegation(call)) ? "ALLOW" : "DENY";
+    const traceId = uuidv7();
+    const spanCtx = { traceId, platform: "litellm", entryId: call.entryId };
+    const decision = (await withSpan(TELEMETRY_URL, { ...spanCtx, name: "delegation-check" }, () => hasActiveDelegation(call)))
+      ? "ALLOW" : "DENY";
     const decisionId = uuidv7();
     const now = new Date().toISOString();
 
@@ -156,32 +161,32 @@ const server = createServer(async (request, response) => {
       const evidence = await appendEvidence(getPool(), {
         eventId: uuidv7(), eventType: "POLICY_DECISION", occurredAt: now, recordedAt: now,
         platform: "litellm", entryId: call.entryId, principalId: call.principalId,
-        delegationId: call.delegationId ?? null, decisionId,
-        body: { controlId: "UACP-PG-03", decision, enforcementPoint: "litellm-gateway", agentName: call.agentName, dataClasses: call.dataClasses ?? [] },
+        delegationId: call.delegationId ?? null, decisionId, traceId,
+        body: { controlId: "UACP-PG-03", decision, enforcementPoint: "litellm-gateway", agentName: call.agentName, dataClasses: call.dataClasses ?? [], traceId },
       });
-      return json(response, 403, { decision, decisionId, executed: false, reason: "No active delegation", evidence: { ...evidence, seq: evidence.seq.toString() } });
+      return json(response, 403, { decision, decisionId, traceId, executed: false, reason: "No active delegation", evidence: { ...evidence, seq: evidence.seq.toString() } });
     }
 
     let result: LiteLLMResult;
     try {
-      result = await callLiteLLM(call.messages);
+      result = await withSpan(TELEMETRY_URL, { ...spanCtx, name: "llm-call", attributes: { model: LITELLM_MODEL } }, () => callLiteLLM(call.messages));
     } catch (error) {
       const evidence = await appendEvidence(getPool(), {
         eventId: uuidv7(), eventType: "POLICY_DECISION", occurredAt: now, recordedAt: now,
         platform: "litellm", entryId: call.entryId, principalId: call.principalId,
-        delegationId: call.delegationId ?? null, decisionId,
-        body: { controlId: "UACP-PG-03", decision, enforcementPoint: "litellm-gateway", agentName: call.agentName, dataClasses: call.dataClasses ?? [], executed: false, error: error instanceof Error ? error.message : String(error) },
+        delegationId: call.delegationId ?? null, decisionId, traceId,
+        body: { controlId: "UACP-PG-03", decision, enforcementPoint: "litellm-gateway", agentName: call.agentName, dataClasses: call.dataClasses ?? [], traceId, executed: false, error: error instanceof Error ? error.message : String(error) },
       });
-      return json(response, 502, { decision, decisionId, executed: false, error: error instanceof Error ? error.message : String(error), evidence: { ...evidence, seq: evidence.seq.toString() } });
+      return json(response, 502, { decision, decisionId, traceId, executed: false, error: error instanceof Error ? error.message : String(error), evidence: { ...evidence, seq: evidence.seq.toString() } });
     }
 
     const evidence = await appendEvidence(getPool(), {
       eventId: uuidv7(), eventType: "POLICY_DECISION", occurredAt: now, recordedAt: now,
       platform: "litellm", entryId: call.entryId, principalId: call.principalId,
-      delegationId: call.delegationId ?? null, decisionId,
-      body: { controlId: "UACP-PG-03", decision, enforcementPoint: "litellm-gateway", agentName: call.agentName, dataClasses: call.dataClasses ?? [], model: result.model, usage: result.usage },
+      delegationId: call.delegationId ?? null, decisionId, traceId,
+      body: { controlId: "UACP-PG-03", decision, enforcementPoint: "litellm-gateway", agentName: call.agentName, dataClasses: call.dataClasses ?? [], traceId, model: result.model, usage: result.usage },
     });
-    return json(response, 200, { decision, decisionId, executed: true, result: result.text, model: result.model, usage: result.usage, evidence: { ...evidence, seq: evidence.seq.toString() } });
+    return json(response, 200, { decision, decisionId, traceId, executed: true, result: result.text, model: result.model, usage: result.usage, evidence: { ...evidence, seq: evidence.seq.toString() } });
   } catch (error) {
     return json(response, 500, { error: error instanceof Error ? error.message : String(error) });
   }

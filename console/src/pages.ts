@@ -6,8 +6,8 @@ import type {
   Coverage,
   PolicyDeployment,
   VerificationResult,
-  TraceWaterfallSpan,
   SearchResult,
+  RealTraceSpan,
 } from './types.js';
 import {
   getState,
@@ -20,10 +20,11 @@ import {
   getAgentTokenUsage,
   type AgentHealth,
 } from './state.js';
-import { 
-  formatRelativeTime, 
-  formatNumber, 
-  truncate, 
+import {
+  formatRelativeTime,
+  formatDuration,
+  formatNumber,
+  truncate,
   getPlatformIcon, 
   getSeverityClass, 
   getStatusPillClass, 
@@ -726,16 +727,75 @@ function renderTokenUsage(): string {
   `;
 }
 
+function formatUptime(sec: number): string {
+  if (sec < 60) return `${sec}s`;
+  const mins = Math.floor(sec / 60);
+  if (mins < 60) return `${mins}m`;
+  const hours = Math.floor(mins / 60);
+  return `${hours}h ${mins % 60}m`;
+}
+
+function renderResourceUtilization(): string {
+  const { serviceMetrics } = getState();
+  const services = Object.keys(serviceMetrics);
+
+  if (services.length === 0) {
+    return '';
+  }
+
+  return `
+    <div class="flex items-center justify-between mb-3 mt-2">
+      <h3 class="font-semibold text-text-primary">Resource Utilization</h3>
+      <span class="text-xs text-text-muted">Live process metrics per service (CPU, memory, event-loop lag)</span>
+    </div>
+    <div class="stat-card p-4 mb-6 overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead>
+          <tr>
+            <th class="text-left pb-2">Service</th>
+            <th class="text-left pb-2">Uptime</th>
+            <th class="text-left pb-2">CPU (user/sys)</th>
+            <th class="text-left pb-2">RSS</th>
+            <th class="text-left pb-2">Heap</th>
+            <th class="text-left pb-2">Event Loop Lag</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${services.map((name) => {
+            const m = serviceMetrics[name];
+            if (!m) {
+              return `
+                <tr>
+                  <td class="py-1.5 font-medium text-text-primary">${name}</td>
+                  <td colspan="5" class="py-1.5 text-text-muted">Unreachable</td>
+                </tr>`;
+            }
+            return `
+              <tr>
+                <td class="py-1.5 font-medium text-text-primary">${name}</td>
+                <td class="py-1.5 text-text-muted font-mono text-xs">${formatUptime(m.uptimeSec)}</td>
+                <td class="py-1.5 text-text-muted font-mono text-xs">${m.cpuUserMs}ms / ${m.cpuSystemMs}ms</td>
+                <td class="py-1.5 text-text-muted font-mono text-xs">${m.rssMb}MB</td>
+                <td class="py-1.5 text-text-muted font-mono text-xs">${m.heapUsedMb}MB / ${m.heapTotalMb}MB</td>
+                <td class="py-1.5 text-text-muted font-mono text-xs">${m.eventLoopLagMs}ms</td>
+              </tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
 export function renderObservability(): string {
   return `
     <div class="fade-in">
       ${renderSystemHealth()}
+      ${renderResourceUtilization()}
       ${renderTokenUsage()}
 
       <!-- Timeline Scrubber -->
       <div class="flex items-center justify-between mb-3 mt-2">
         <h3 class="font-semibold text-text-primary">Distributed Traces</h3>
-        <span class="status-pill status-inactive text-xs" title="Sample data illustrating the trace-waterfall view; not yet wired to real spans">DEMO DATA</span>
       </div>
       <div class="stat-card p-4 mb-6">
         <div class="flex items-center gap-4">
@@ -790,25 +850,25 @@ export function renderObservability(): string {
 }
 
 function renderTraceList(): string {
-  // Mock trace data for demo
-  const traces = [
-    { id: '01J9TEST1', timestamp: '2026-08-07T14:02:11.442Z', platform: 'bedrock', agent: 'claims-triage-agent', duration: '245ms', status: 'success', spans: 12 },
-    { id: '01J9TEST2', timestamp: '2026-08-07T14:02:15.123Z', platform: 'foundry', agent: 'Claims Triage Assistant', duration: '189ms', status: 'success', spans: 8 },
-    { id: '01J9TEST3', timestamp: '2026-08-07T14:02:20.456Z', platform: 'bedrock', agent: 'fraud-detection-agent', duration: '512ms', status: 'error', spans: 15 },
-    { id: '01J9TEST4', timestamp: '2026-08-07T14:02:25.789Z', platform: 'copilot-studio', agent: 'Customer FAQ Bot', duration: '334ms', status: 'success', spans: 6 },
-    { id: '01J9TEST5', timestamp: '2026-08-07T14:02:30.012Z', platform: 'bedrock', agent: 'invoice-summarizer', duration: '167ms', status: 'success', spans: 4 },
-  ];
-  
-  return traces.map((t, i) => `
-    <button class="trace-row w-full text-left p-3 glass rounded-xl flex items-center gap-2 ${i === 0 ? 'selected' : ''}" data-trace="${t.id}" data-platform="${t.platform}" onclick="selectTrace('${t.id}')">
-      <span class="w-2 h-2 rounded-full ${t.status === 'success' ? 'bg-accent' : 'bg-danger'} flex-shrink-0"></span>
+  const { traces, registryEntries } = getState();
+
+  if (traces.length === 0) {
+    return `<div class="empty-state py-12"><p class="text-sm text-text-muted">No traces recorded yet — traces appear here after a real gateway call (litellm-gateway or model-gateway).</p></div>`;
+  }
+
+  return traces.map((t, i) => {
+    const entry = registryEntries.find(e => e.entry_id === t.entry_id);
+    return `
+    <button class="trace-row w-full text-left p-3 glass rounded-xl flex items-center gap-2 ${i === 0 ? 'selected' : ''}" data-trace="${t.trace_id}" data-platform="${t.platform}" onclick="selectTrace('${t.trace_id}')">
+      <span class="w-2 h-2 rounded-full ${t.has_error ? 'bg-danger' : 'bg-accent'} flex-shrink-0"></span>
       <div class="flex-1 min-w-0">
-        <p class="text-xs font-mono truncate text-text-primary">${t.id.slice(-8)}</p>
-        <p class="text-[10px] text-text-muted truncate">${t.agent} • ${t.platform}</p>
+        <p class="text-xs font-mono truncate text-text-primary">${t.trace_id.slice(-8)}</p>
+        <p class="text-[10px] text-text-muted truncate">${entry?.display_name ?? 'unknown'} • ${t.platform} • ${t.span_count} span${t.span_count === 1 ? '' : 's'}</p>
       </div>
-      <span class="text-xs font-mono text-text-muted">${t.duration}</span>
+      <span class="text-xs font-mono text-text-muted">${formatDuration(t.total_duration_ms)}</span>
     </button>
-  `).join('');
+  `;
+  }).join('');
 }
 
 // ============================================
@@ -1291,47 +1351,33 @@ export function renderFindingDrawer(finding: Finding): string {
 // Trace Selection Renderer
 // ============================================
 
-export function renderTraceWaterfall(traceId: string): string {
-  const mockData: Record<string, TraceWaterfallSpan[]> = {
-    '01J9TEST1': [
-      { name: 'HTTP Request', start: 0, duration: 45, type: 'network', status: 'success', spanId: 'span-1' },
-      { name: 'Auth Check', start: 45, duration: 12, type: 'compute', status: 'success', spanId: 'span-2' },
-      { name: 'Policy Evaluation', start: 57, duration: 89, type: 'compute', status: 'success', spanId: 'span-3' },
-      { name: 'Tool Execution', start: 146, duration: 67, type: 'external', status: 'success', spanId: 'span-4' },
-      { name: 'Response Build', start: 213, duration: 32, type: 'compute', status: 'success', spanId: 'span-5' },
-    ],
-    '01J9TEST2': [
-      { name: 'HTTP Request', start: 0, duration: 38, type: 'network', status: 'success', spanId: 'span-1' },
-      { name: 'Identity Resolution', start: 38, duration: 45, type: 'compute', status: 'success', spanId: 'span-2' },
-      { name: 'Model Inference', start: 83, duration: 78, type: 'external', status: 'success', spanId: 'span-3' },
-      { name: 'Response Build', start: 161, duration: 28, type: 'compute', status: 'success', spanId: 'span-4' },
-    ],
-    '01J9TEST3': [
-      { name: 'HTTP Request', start: 0, duration: 52, type: 'network', status: 'success', spanId: 'span-1' },
-      { name: 'Auth Check', start: 52, duration: 15, type: 'compute', status: 'success', spanId: 'span-2' },
-      { name: 'Policy Evaluation', start: 67, duration: 234, type: 'compute', status: 'error', spanId: 'span-3' },
-      { name: 'Tool Execution', start: 301, duration: 189, type: 'external', status: 'timeout', spanId: 'span-4' },
-      { name: 'Error Handling', start: 490, duration: 22, type: 'compute', status: 'success', spanId: 'span-5' },
-    ],
-  };
-  
-  const data = mockData[traceId] || mockData['01J9TEST1'];
-  const maxTime = Math.max(...data.map(d => d.start + d.duration));
+export function renderTraceWaterfall(spans: RealTraceSpan[]): string {
+  if (spans.length === 0) {
+    return `<p class="text-text-muted">No spans recorded for this trace</p>`;
+  }
+  const originMs = new Date(spans[0]!.start_time).getTime();
+  const bars = spans.map(s => ({
+    name: s.name,
+    start: new Date(s.start_time).getTime() - originMs,
+    duration: s.duration_ms,
+    status: s.status,
+  }));
+  const maxTime = Math.max(...bars.map(b => b.start + b.duration), 1);
   const scale = 500 / maxTime;
-  
+
   return `
     <div class="space-y-3">
-      ${data.map((span) => `
+      ${bars.map((span) => `
         <div>
           <div class="flex items-center gap-2 mb-1">
-            <span class="w-3 h-3 rounded ${span.type === 'network' ? 'bg-blue-500' : span.type === 'compute' ? 'bg-primary' : span.type === 'external' ? 'bg-accent' : span.type === 'database' ? 'bg-purple-500' : 'bg-green-500'}"></span>
+            <span class="w-3 h-3 rounded ${span.status === 'error' ? 'bg-danger' : 'bg-primary'}"></span>
             <span class="text-sm font-medium text-text-primary">${span.name}</span>
-            <span class="text-xs font-mono text-text-muted ml-auto">${span.duration}ms</span>
-            <span class="status-pill ${span.status === 'success' ? 'status-active' : span.status === 'error' ? 'status-danger' : 'status-warning'} text-[10px]">${span.status}</span>
+            <span class="text-xs font-mono text-text-muted ml-auto">${formatDuration(span.duration)}</span>
+            <span class="status-pill ${span.status === 'success' ? 'status-active' : 'status-danger'} text-[10px]">${span.status}</span>
           </div>
           <div class="h-4 bg-white/10 rounded-full overflow-hidden">
-            <div class="waterfall-bar ${span.type === 'network' ? 'bg-blue-500' : span.type === 'compute' ? 'bg-primary' : span.type === 'external' ? 'bg-accent' : span.type === 'database' ? 'bg-purple-500' : 'bg-green-500'}" 
-                 style="width: ${span.duration * scale}px; margin-left: ${span.start * scale}px; border-radius: 0 4px 4px 0;"></div>
+            <div class="waterfall-bar ${span.status === 'error' ? 'bg-danger' : 'bg-primary'}"
+                 style="width: ${Math.max(span.duration * scale, 2)}px; margin-left: ${span.start * scale}px; border-radius: 0 4px 4px 0;"></div>
           </div>
         </div>
       `).join('')}
@@ -1339,24 +1385,20 @@ export function renderTraceWaterfall(traceId: string): string {
   `;
 }
 
-export function renderTracePayload(traceId: string): string {
-  const mockData: Record<string, TraceWaterfallSpan[]> = {
-    '01J9TEST1': [
-      { name: 'HTTP Request', start: 0, duration: 45, type: 'network', status: 'success', spanId: 'span-1' },
-      { name: 'Auth Check', start: 45, duration: 12, type: 'compute', status: 'success', spanId: 'span-2' },
-      { name: 'Policy Evaluation', start: 57, duration: 89, type: 'compute', status: 'success', spanId: 'span-3' },
-      { name: 'Tool Execution', start: 146, duration: 67, type: 'external', status: 'success', spanId: 'span-4' },
-      { name: 'Response Build', start: 213, duration: 32, type: 'compute', status: 'success', spanId: 'span-5' },
-    ],
-  };
-  
-  const data = mockData[traceId] || mockData['01J9TEST1'];
-  
+export function renderTracePayload(traceId: string, spans: RealTraceSpan[]): string {
   return `
     <pre class="text-green-400"><code>${highlightJSON(formatJSONForDisplay({
       traceId,
-      timestamp: new Date().toISOString(),
-      spans: data.map((d, i) => ({ ...d, spanId: `span-${i+1}` }))
+      spans: spans.map(s => ({
+        spanId: s.span_id,
+        parentSpanId: s.parent_span_id,
+        name: s.name,
+        platform: s.platform,
+        status: s.status,
+        startTime: s.start_time,
+        durationMs: s.duration_ms,
+        attributes: s.attributes,
+      })),
     }))}</code></pre>
   `;
 }

@@ -39,6 +39,44 @@ function loadFixtures(): FixtureEntry[] {
   return JSON.parse(readFileSync(path, "utf8")) as FixtureEntry[];
 }
 
+// Agent fixtures (chat-concierge-agent, ticket-triage-agent) are UACP-invented
+// personas that call into whatever LiteLLM has configured — there's no
+// "agent" concept on LiteLLM's side to discover them from. Models are
+// different: LiteLLM already knows its own configured model list, so
+// hardcoding it in a fixture goes stale the moment someone reconfigures the
+// proxy (as opposed to a demo persona name, which doesn't). Query it live
+// instead and fall back to the fixture's MODEL rows only if the proxy is
+// unreachable, so discovery still returns something in a broken-network demo.
+async function discoverLiveModels(): Promise<FixtureEntry[] | null> {
+  // Read at call time, not module-load time — a caller may still be running
+  // its own loadEnv() when this module is first imported (import statements
+  // resolve before any of the importing script's top-level code, including
+  // a loadEnv() call placed after them), which would otherwise freeze these
+  // at "unset" for the life of the process.
+  const litellmUrl = process.env.LITELLM_URL ?? "http://127.0.0.1:4000";
+  const litellmApiKey = process.env.LITELLM_API_KEY;
+  try {
+    const response = await fetch(`${litellmUrl}/v1/models`, {
+      headers: litellmApiKey ? { Authorization: `Bearer ${litellmApiKey}` } : {},
+    });
+    if (!response.ok) return null;
+    const data = (await response.json()) as { data?: { id: string }[] };
+    if (!data.data) return null;
+    const now = new Date().toISOString();
+    return data.data.map((m) => ({
+      kind: "MODEL" as const,
+      displayName: `${m.id} (LiteLLM)`,
+      stableId: `litellm:model/${m.id}`,
+      ownerHint: null,
+      dataClasses: [],
+      resourceRefs: [],
+      firstSeenAt: now,
+    }));
+  } catch {
+    return null;
+  }
+}
+
 const CAPABILITIES: Record<ControlId, Capability> = {
   "UACP-REG-02": {
     rung: "NATIVE",
@@ -58,7 +96,10 @@ const CAPABILITIES: Record<ControlId, Capability> = {
 };
 
 export function createLitellmAdapter(): PlatformAdapter {
-  const live: FixtureEntry[] = structuredClone(loadFixtures());
+  // Agent personas are fixed demo fixtures; model rows come from the fixture
+  // only as a fallback when the live proxy can't be reached.
+  const agentFixtures: FixtureEntry[] = structuredClone(loadFixtures()).filter((f) => f.kind === "AGENT");
+  const fixtureModels: FixtureEntry[] = structuredClone(loadFixtures()).filter((f) => f.kind === "MODEL");
   const writtenBackTags = new Map<string, string>();
 
   function toDiscoveredEntry(f: FixtureEntry): DiscoveredEntry {
@@ -91,10 +132,13 @@ export function createLitellmAdapter(): PlatformAdapter {
     },
 
     async discover(): Promise<DiscoveryResult> {
+      const litellmUrl = process.env.LITELLM_URL ?? "http://127.0.0.1:4000";
+      const liveModels = await discoverLiveModels();
+      const models = liveModels ?? fixtureModels;
       return {
-        entries: live.map(toDiscoveredEntry),
-        scannedScopes: ["litellm:proxy/local"],
-        skippedScopes: [],
+        entries: [...agentFixtures, ...models].map(toDiscoveredEntry),
+        scannedScopes: liveModels ? ["litellm:proxy/local", `litellm:models@${litellmUrl}`] : ["litellm:proxy/local"],
+        skippedScopes: liveModels ? [] : [`litellm:models@${litellmUrl} (proxy unreachable, used fixture fallback)`],
       };
     },
 

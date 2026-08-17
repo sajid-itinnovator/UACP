@@ -5,7 +5,7 @@
 // only difference is what happens after ALLOW.
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { appendEvidence } from "@uacp/evidence";
-import { getPool, uuidv7 } from "@uacp/shared";
+import { getPool, uuidv7, getProcessMetrics } from "@uacp/shared";
 
 const port = Number(process.env.PORT ?? 3006);
 const LITELLM_URL = process.env.LITELLM_URL ?? "http://host.docker.internal:4000";
@@ -139,6 +139,7 @@ async function checkLiteLLMHealth(): Promise<LlmHealth> {
 const server = createServer(async (request, response) => {
   response.setHeader("Access-Control-Allow-Origin", "*");
   if (request.method === "GET" && request.url === "/health") return json(response, 200, { status: "ok" });
+  if (request.method === "GET" && request.url === "/v1/metrics") return json(response, 200, await getProcessMetrics());
   if (request.method === "GET" && request.url === "/v1/health") return json(response, 200, await checkLiteLLMHealth());
   if (request.method !== "POST" || request.url !== "/v1/chat") return json(response, 404, { error: "Not found" });
 

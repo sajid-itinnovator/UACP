@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage } from "node:http";
 import { createHash } from "node:crypto";
-import { getPool } from "@uacp/shared";
+import { getPool, getProcessMetrics } from "@uacp/shared";
 import { hashPlatformRef } from "@uacp/adapter-framework";
 import { findByEntryId, findByPlatformRefHash, createEntry, setOwnerIfUnset } from "./repo.js";
 import { listOpenFindings } from "./findings.js";
@@ -28,6 +28,7 @@ const server = createServer(async (request, response) => {
   const pool = getPool();
   try {
     if (url.pathname === "/health") return json(response, 200, { status: "ok" });
+    if (url.pathname === "/v1/metrics") return json(response, 200, await getProcessMetrics());
 
     // Self-registration for anything added outside the adapter/discover
     // pipeline — e.g. a gateway added through the console's "Add Gateway"

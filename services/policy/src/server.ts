@@ -4,7 +4,7 @@ import { compilePolicyBundle } from "../../../packages/policy/src/compile.js";
 import { pushPolicy } from "../../../packages/policy/src/push.js";
 import { attest } from "../../../packages/policy/src/attest.js";
 import type { PolicyBundleInput } from "../../../packages/policy/src/types.js";
-import { getPool } from "@uacp/shared";
+import { getPool, getProcessMetrics } from "@uacp/shared";
 import { createHash } from "node:crypto";
 
 const PORT = process.env.PORT || 3001;
@@ -132,6 +132,12 @@ const server = createServer(async (request, response) => {
   if (request.method === "GET" && request.url === "/health") {
     response.writeHead(200, { "Content-Type": "application/json" });
     response.end(JSON.stringify({ status: "ok" }));
+    return;
+  }
+
+  if (request.method === "GET" && request.url === "/v1/metrics") {
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.end(JSON.stringify(await getProcessMetrics()));
     return;
   }
 

@@ -4,7 +4,9 @@ import { dirname, join, extname, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fork } from "node:child_process";
 import { existsSync } from "node:fs";
-import { startDbServer } from "../../packages/shared/src/index.js";
+import { startDbServer, loadEnv } from "../../packages/shared/src/index.js";
+
+loadEnv();
 
 const root = dirname(fileURLToPath(import.meta.url));
 const publicDir = resolve(root, "..", "public");

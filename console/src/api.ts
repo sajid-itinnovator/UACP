@@ -24,6 +24,9 @@ import type {
   LlmHealth,
   GatewaySummary,
   GatewayHealth,
+  TraceSummary,
+  RealTraceSpan,
+  ProcessMetrics,
 } from './types.js';
 
 const API_BASE = {
@@ -406,6 +409,46 @@ export async function addGateway(input: AddGatewayInput): Promise<GatewaySummary
     method: 'POST',
     body: JSON.stringify(input),
   });
+}
+
+// ============================================
+// Real distributed traces & resource metrics
+// ============================================
+
+export async function fetchTraces(platform?: string, limit = 50): Promise<TraceSummary[]> {
+  const data = await fetchJson<{ traces: TraceSummary[] }>(
+    buildUrl(API_BASE.telemetry, '/v1/traces', platform ? { platform, limit: String(limit) } : { limit: String(limit) })
+  );
+  return data.traces;
+}
+
+export async function fetchTraceSpans(traceId: string): Promise<RealTraceSpan[]> {
+  const data = await fetchJson<{ spans: RealTraceSpan[] }>(
+    buildUrl(API_BASE.telemetry, `/v1/traces/${encodeURIComponent(traceId)}`)
+  );
+  return data.spans;
+}
+
+const METRICS_SOURCES: Record<string, string> = {
+  registry: API_BASE.registry,
+  policy: API_BASE.policy,
+  evidence: API_BASE.evidence,
+  gateway: API_BASE.gateway,
+  telemetry: API_BASE.telemetry,
+  'litellm-gateway': API_BASE.litellm,
+  'model-gateway': API_BASE.modelGateway,
+};
+
+export async function fetchServiceMetrics(): Promise<Record<string, ProcessMetrics | null>> {
+  const entries = Object.entries(METRICS_SOURCES);
+  const results = await Promise.allSettled(
+    entries.map(([, base]) => fetchJson<ProcessMetrics>(buildUrl(base, '/v1/metrics'))),
+  );
+  const out: Record<string, ProcessMetrics | null> = {};
+  results.forEach((result, i) => {
+    out[entries[i]![0]] = result.status === 'fulfilled' ? result.value : null;
+  });
+  return out;
 }
 
 // ============================================

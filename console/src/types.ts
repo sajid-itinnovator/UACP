@@ -8,8 +8,8 @@ export interface RegistryEntry {
   platform: string;
   owner_principal: string | null;
   risk_tier: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL' | null;
-  lifecycle_state: 'ACTIVE' | 'APPROVED' | 'DEPRECATED' | 'RETIRED' | 'PENDING_REVIEW';
-  origin: 'LIVE' | 'IMPORTED' | 'MANUAL';
+  lifecycle_state: 'ACTIVE' | 'APPROVED' | 'PROPOSED' | 'DEPRECATED' | 'RETIRED' | 'PENDING_REVIEW';
+  origin: 'DISCOVERED' | 'SUBMITTED';
   data_classes: string[];
   principal_id: string | null;
   business_owner: string | null;
@@ -158,6 +158,41 @@ export interface TraceWaterfallSpan {
   type: 'network' | 'compute' | 'external' | 'database' | 'cache';
   status: 'success' | 'error' | 'timeout';
   spanId: string;
+}
+
+// Real distributed traces (services/telemetry's trace_span table)
+export interface TraceSummary {
+  trace_id: string;
+  started_at: string;
+  total_duration_ms: number;
+  has_error: boolean;
+  span_count: number;
+  platform: string;
+  entry_id: string | null;
+  root_span_name: string;
+}
+
+export interface RealTraceSpan {
+  span_id: string;
+  trace_id: string;
+  parent_span_id: string | null;
+  name: string;
+  platform: string;
+  entry_id: string | null;
+  status: 'success' | 'error';
+  start_time: string;
+  duration_ms: number;
+  attributes: Record<string, unknown>;
+}
+
+export interface ProcessMetrics {
+  uptimeSec: number;
+  cpuUserMs: number;
+  cpuSystemMs: number;
+  rssMb: number;
+  heapUsedMb: number;
+  heapTotalMb: number;
+  eventLoopLagMs: number;
 }
 
 // Gateway types

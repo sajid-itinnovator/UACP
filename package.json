@@ -24,9 +24,13 @@
     "migrate:status": "tsx db/migrate.ts status",
     "demo:verify": "tsx scripts/verify-demo.ts",
     "seed:litellm": "tsx scripts/seed-litellm-agents.ts",
+    "seed:model-gateway": "tsx scripts/seed-model-gateway-agents.ts",
     "add-gateway": "tsx scripts/register-gateway.ts",
     "agent:chat": "tsx scripts/run-litellm-agent.ts chat-concierge-agent",
-    "agent:ticket": "tsx scripts/run-litellm-agent.ts ticket-triage-agent"
+    "agent:ticket": "tsx scripts/run-litellm-agent.ts ticket-triage-agent",
+    "agent:groq": "tsx scripts/run-model-gateway-agent.ts groq",
+    "agent:openrouter": "tsx scripts/run-model-gateway-agent.ts openrouter",
+    "agent:gemini": "tsx scripts/run-model-gateway-agent.ts gemini"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.5.4",

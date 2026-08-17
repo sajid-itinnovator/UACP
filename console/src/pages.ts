@@ -6,8 +6,9 @@ import type {
   Coverage,
   PolicyDeployment,
   VerificationResult,
-  TraceWaterfallSpan,
   SearchResult,
+  RealTraceSpan,
+  ProcessMetrics,
 } from './types.js';
 import {
   getState,
@@ -367,6 +368,7 @@ export function renderRegistry(): string {
           >
             ${p.charAt(0).toUpperCase() + p.slice(1)}
             <span class="ml-2 px-2 py-0.5 text-xs rounded-full bg-white/60">${byPlatform[p].length}</span>
+            ${isSimulatedPlatform(p) ? `<span class="ml-1.5 status-pill status-inactive text-[9px]" title="Simulated discovery, not a real cloud account">DEMO</span>` : ''}
           </button>
         `).join('')}
       </div>
@@ -377,6 +379,16 @@ export function renderRegistry(): string {
       </div>
     </div>
   `;
+}
+
+// Bedrock, Foundry, and Copilot Studio are simulated discovery adapters —
+// their inventory is illustrative, not derived from a real cloud account.
+// litellm/groq/openrouter/gemini are real, governed gateways (see
+// config/gateways.json and services/model-gateway).
+const SIMULATED_PLATFORMS = new Set(['bedrock', 'foundry', 'copilot-studio']);
+
+function isSimulatedPlatform(platform: string): boolean {
+  return SIMULATED_PLATFORMS.has(platform);
 }
 
 function renderRegistryCards(entries: RegistryEntry[]): string {
@@ -402,7 +414,10 @@ function renderRegistryCards(entries: RegistryEntry[]): string {
       <button class="node-card p-4 h-full flex flex-col card-hover" onclick="openEntryDrawer('${e.entry_id}')">
         <div class="flex items-start justify-between mb-3">
           <span class="platform-icon ${platformClass} text-white">${emoji}</span>
-          <span class="status-pill ${getStatusPillClass(e.lifecycle_state)} text-xs">${getStatusPillLabel(e.lifecycle_state)}</span>
+          <div class="flex items-center gap-1.5">
+            ${isSimulatedPlatform(e.platform) ? `<span class="status-pill status-inactive text-[10px]" title="Simulated discovery — illustrative inventory, not a real cloud account">DEMO</span>` : ''}
+            <span class="status-pill ${getStatusPillClass(e.lifecycle_state)} text-xs">${getStatusPillLabel(e.lifecycle_state)}</span>
+          </div>
         </div>
         <h4 class="font-semibold text-text-primary mb-1 truncate">${truncate(e.display_name, 30)}</h4>
         <p class="text-xs text-text-muted mb-3">${e.kind} • ${e.platform}</p>
@@ -797,19 +812,84 @@ export function renderObservability(): string {
   `;
 }
 
+function formatUptime(sec: number): string {
+  if (sec < 60) return `${sec}s`;
+  const mins = Math.floor(sec / 60);
+  if (mins < 60) return `${mins}m`;
+  const hours = Math.floor(mins / 60);
+  return `${hours}h ${mins % 60}m`;
+}
+
+function renderResourceUtilization(): string {
+  const { serviceMetrics } = getState();
+  const services = Object.keys(serviceMetrics);
+  if (services.length === 0) return '';
+
+  return `
+    <div class="stat-card p-4">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="font-semibold text-text-primary">Resource Utilization</h3>
+        <span class="text-xs text-text-muted">Live process metrics per service (CPU, memory, event-loop lag)</span>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead>
+            <tr>
+              <th class="text-left pb-2">Service</th>
+              <th class="text-left pb-2">Uptime</th>
+              <th class="text-left pb-2">CPU (user/sys)</th>
+              <th class="text-left pb-2">RSS</th>
+              <th class="text-left pb-2">Heap</th>
+              <th class="text-left pb-2">Event Loop Lag</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${services.map((name) => {
+              const m = serviceMetrics[name];
+              if (!m) {
+                return `
+                  <tr>
+                    <td class="py-1.5 font-medium text-text-primary">${name}</td>
+                    <td colspan="5" class="py-1.5 text-text-muted">Unreachable</td>
+                  </tr>`;
+              }
+              return `
+                <tr>
+                  <td class="py-1.5 font-medium text-text-primary">${name}</td>
+                  <td class="py-1.5 text-text-muted font-mono text-xs">${formatUptime(m.uptimeSec)}</td>
+                  <td class="py-1.5 text-text-muted font-mono text-xs">${m.cpuUserMs}ms / ${m.cpuSystemMs}ms</td>
+                  <td class="py-1.5 text-text-muted font-mono text-xs">${m.rssMb}MB</td>
+                  <td class="py-1.5 text-text-muted font-mono text-xs">${m.heapUsedMb}MB / ${m.heapTotalMb}MB</td>
+                  <td class="py-1.5 text-text-muted font-mono text-xs">${m.eventLoopLagMs}ms</td>
+                </tr>`;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
 function renderObsDashboardsTab(): string {
+  const { traces } = getState();
   const usage = getAgentTokenUsage();
   const totalTokens = usage.reduce((sum, u) => sum + u.totalTokens, 0);
   const totalCalls = usage.reduce((sum, u) => sum + u.calls, 0);
+  const totalSpans = traces.reduce((sum, t) => sum + t.span_count, 0);
+  const avgTraceDuration = traces.length > 0 ? Math.round(traces.reduce((sum, t) => sum + t.total_duration_ms, 0) / traces.length) : 0;
 
   return `
     <div class="space-y-6">
       ${renderSystemHealth()}
+      ${renderResourceUtilization()}
 
-      <!-- OpenObserve KPI Metrics -->
+      <!-- KPI Metrics -->
       <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div class="stat-card p-4">
-          <p class="text-xs text-text-muted font-medium uppercase tracking-wider">Log Stream Ingestion</p>
+          <div class="flex items-center gap-2">
+            <p class="text-xs text-text-muted font-medium uppercase tracking-wider">Log Stream Ingestion</p>
+            <span class="status-pill status-inactive text-[9px]" title="Not wired to a real log stream yet">DEMO</span>
+          </div>
           <p class="text-2xl font-bold text-text-primary mt-1">142,890</p>
           <p class="text-xs text-accent mt-1 flex items-center gap-1">
             <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/></svg>
@@ -818,16 +898,19 @@ function renderObsDashboardsTab(): string {
         </div>
         <div class="stat-card p-4">
           <p class="text-xs text-text-muted font-medium uppercase tracking-wider">Active Spans & Traces</p>
-          <p class="text-2xl font-bold text-text-primary mt-1">4,120</p>
-          <p class="text-xs text-text-muted mt-1">Avg Duration: <span class="font-mono text-text-primary">184ms</span></p>
+          <p class="text-2xl font-bold text-text-primary mt-1">${formatNumber(totalSpans)}</p>
+          <p class="text-xs text-text-muted mt-1">Avg Duration: <span class="font-mono text-text-primary">${avgTraceDuration}ms</span> across ${traces.length} trace${traces.length === 1 ? '' : 's'}</p>
         </div>
         <div class="stat-card p-4">
           <p class="text-xs text-text-muted font-medium uppercase tracking-wider">LLM Token Throughput</p>
-          <p class="text-2xl font-bold text-primary mt-1">${formatNumber(totalTokens > 0 ? totalTokens : 1824120)}</p>
-          <p class="text-xs text-text-muted mt-1">Across <span class="font-mono text-text-primary">${totalCalls > 0 ? totalCalls : 412}</span> calls</p>
+          <p class="text-2xl font-bold text-primary mt-1">${formatNumber(totalTokens)}</p>
+          <p class="text-xs text-text-muted mt-1">Across <span class="font-mono text-text-primary">${totalCalls}</span> real calls</p>
         </div>
         <div class="stat-card p-4">
-          <p class="text-xs text-text-muted font-medium uppercase tracking-wider">Est. Daily LLM Spend</p>
+          <div class="flex items-center gap-2">
+            <p class="text-xs text-text-muted font-medium uppercase tracking-wider">Est. Daily LLM Spend</p>
+            <span class="status-pill status-inactive text-[9px]" title="Illustrative estimate, not computed from real usage/pricing">DEMO</span>
+          </div>
           <p class="text-2xl font-bold text-accent mt-1">$24.80</p>
           <p class="text-xs text-text-muted mt-1">Avg <span class="font-mono text-text-primary">$0.013</span> / 1k tokens</p>
         </div>
@@ -839,7 +922,10 @@ function renderObsDashboardsTab(): string {
         <div class="stat-card p-6">
           <div class="flex items-center justify-between mb-4">
             <div>
-              <h3 class="font-semibold text-text-primary">Log Volume Histogram</h3>
+              <div class="flex items-center gap-2">
+                <h3 class="font-semibold text-text-primary">Log Volume Histogram</h3>
+                <span class="status-pill status-inactive text-xs" title="Illustrative volume; not derived from a real log stream">DEMO DATA</span>
+              </div>
               <p class="text-xs text-text-muted mt-0.5">Records stream volume by severity over time</p>
             </div>
             <div class="flex items-center gap-3 text-xs">
@@ -879,7 +965,10 @@ function renderObsDashboardsTab(): string {
         <div class="stat-card p-6">
           <div class="flex items-center justify-between mb-4">
             <div>
-              <h3 class="font-semibold text-text-primary">Response Latency Percentiles</h3>
+              <div class="flex items-center gap-2">
+                <h3 class="font-semibold text-text-primary">Response Latency Percentiles</h3>
+                <span class="status-pill status-inactive text-xs" title="Illustrative curve; percentiles aren't computed from real trace durations yet">DEMO DATA</span>
+              </div>
               <p class="text-xs text-text-muted mt-0.5">End-to-end request duration (p50, p90, p99)</p>
             </div>
             <div class="flex items-center gap-3 text-xs">
@@ -928,6 +1017,9 @@ function renderObsLogsTab(): string {
 
   return `
     <div class="space-y-6">
+      <div class="flex items-center gap-2">
+        <span class="status-pill status-inactive text-xs" title="Illustrative log records; not wired to a real log stream yet">DEMO DATA</span>
+      </div>
       <!-- Search & Stream Bar -->
       <div class="stat-card p-4 space-y-3">
         <div class="flex flex-col sm:flex-row gap-3">
@@ -1122,6 +1214,10 @@ function renderObsLlmTab(): string {
     <div class="space-y-6">
       ${renderTokenUsage()}
 
+      <div class="flex items-center gap-2">
+        <span class="text-xs text-text-muted uppercase font-semibold tracking-wider">Illustrative Cost & Usage Breakdown</span>
+        <span class="status-pill status-inactive text-xs" title="Sample figures; cost/consumer breakdown isn't computed from real evidence yet">DEMO DATA</span>
+      </div>
       <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div class="stat-card p-5">
           <h4 class="font-semibold text-text-primary text-sm mb-1">Top Token Consumer</h4>
@@ -1150,8 +1246,11 @@ function renderObsAlertsTab(): string {
       <div class="stat-card p-6">
         <div class="flex items-center justify-between mb-4">
           <div>
-            <h3 class="font-semibold text-text-primary">Stream Alert Rules</h3>
-            <p class="text-xs text-text-muted mt-0.5">Real-time threshold monitoring across logs, metrics, and agent decisions</p>
+            <div class="flex items-center gap-2">
+              <h3 class="font-semibold text-text-primary">Stream Alert Rules</h3>
+              <span class="status-pill status-inactive text-xs" title="Illustrative alert rules; threshold monitoring isn't wired up yet">DEMO DATA</span>
+            </div>
+            <p class="text-xs text-text-muted mt-0.5">Threshold monitoring across logs, metrics, and agent decisions</p>
           </div>
           <button class="btn-primary text-xs px-3 py-1.5" onclick="toggleNewAlertForm()">+ Create Alert Rule</button>
         </div>
@@ -1368,6 +1467,9 @@ function renderObsIntegrityTab(): string {
 
   return `
     <div class="space-y-6">
+      <div class="flex items-center gap-2">
+        <span class="status-pill status-inactive text-xs" title="Illustrative bias/drift figures; model-integrity monitoring isn't wired to real evaluations yet">DEMO DATA</span>
+      </div>
       <!-- High-Level Integrity KPIs -->
       <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div class="stat-card p-4">
@@ -1594,25 +1696,26 @@ function renderObsIntegrityTab(): string {
 }
 
 function renderTraceList(): string {
-  // Mock trace data for demo
-  const traces = [
-    { id: '01J9TEST1', timestamp: '2026-08-07T14:02:11.442Z', platform: 'bedrock', agent: 'claims-triage-agent', duration: '245ms', status: 'success', spans: 12 },
-    { id: '01J9TEST2', timestamp: '2026-08-07T14:02:15.123Z', platform: 'foundry', agent: 'Claims Triage Assistant', duration: '189ms', status: 'success', spans: 8 },
-    { id: '01J9TEST3', timestamp: '2026-08-07T14:02:20.456Z', platform: 'bedrock', agent: 'fraud-detection-agent', duration: '512ms', status: 'error', spans: 15 },
-    { id: '01J9TEST4', timestamp: '2026-08-07T14:02:25.789Z', platform: 'copilot-studio', agent: 'Customer FAQ Bot', duration: '334ms', status: 'success', spans: 6 },
-    { id: '01J9TEST5', timestamp: '2026-08-07T14:02:30.012Z', platform: 'bedrock', agent: 'invoice-summarizer', duration: '167ms', status: 'success', spans: 4 },
-  ];
-  
-  return traces.map((t, i) => `
-    <button class="trace-row w-full text-left p-3 glass rounded-xl flex items-center gap-2 ${i === 0 ? 'selected' : ''}" data-trace="${t.id}" data-platform="${t.platform}" onclick="selectTrace('${t.id}')">
-      <span class="w-2 h-2 rounded-full ${t.status === 'success' ? 'bg-accent' : 'bg-danger'} flex-shrink-0"></span>
+  const { traces, registryEntries } = getState();
+
+  if (traces.length === 0) {
+    return `<div class="empty-state py-12"><p class="text-sm text-text-muted">No traces recorded yet — traces appear here after a real gateway call (e.g. \`npm run agent:groq\`).</p></div>`;
+  }
+
+  return traces.map((t, i) => {
+    const entry = registryEntries.find(e => e.entry_id === t.entry_id);
+    const agentName = entry?.display_name ?? t.platform;
+    return `
+    <button class="trace-row w-full text-left p-3 glass rounded-xl flex items-center gap-2 ${i === 0 ? 'selected' : ''}" data-trace="${t.trace_id}" data-platform="${t.platform}" onclick="selectTrace('${t.trace_id}')">
+      <span class="w-2 h-2 rounded-full ${t.has_error ? 'bg-danger' : 'bg-accent'} flex-shrink-0"></span>
       <div class="flex-1 min-w-0">
-        <p class="text-xs font-mono truncate text-text-primary">${t.id.slice(-8)}</p>
-        <p class="text-[10px] text-text-muted truncate">${t.agent} • ${t.platform}</p>
+        <p class="text-xs font-mono truncate text-text-primary">${t.trace_id.slice(-8)}</p>
+        <p class="text-[10px] text-text-muted truncate">${agentName} • ${t.platform} • ${t.span_count} span${t.span_count === 1 ? '' : 's'}</p>
       </div>
-      <span class="text-xs font-mono text-text-muted">${t.duration}</span>
+      <span class="text-xs font-mono text-text-muted">${t.total_duration_ms}ms</span>
     </button>
-  `).join('');
+  `;
+  }).join('');
 }
 
 // ============================================
@@ -2034,7 +2137,11 @@ export function renderEntryDrawer(entry: RegistryEntry): string {
         <span class="status-pill status-info">${entry.kind}</span>
         <span class="status-pill status-info">${entry.platform}</span>
         ${entry.risk_tier ? `<span class="status-pill ${getStatusPillClass(entry.risk_tier)}">${entry.risk_tier}</span>` : ''}
-        ${entry.origin ? `<span class="status-pill status-info">${entry.origin}</span>` : ''}
+        ${isSimulatedPlatform(entry.platform)
+          ? `<span class="status-pill status-inactive" title="Simulated discovery — illustrative inventory, not a real cloud account">DEMO DATA</span>`
+          : entry.origin === 'SUBMITTED'
+            ? `<span class="status-pill status-active" title="Self-registered by a real, governed gateway">REAL GATEWAY</span>`
+            : entry.origin ? `<span class="status-pill status-info">${entry.origin}</span>` : ''}
       </div>
       
       <div class="grid grid-cols-2 gap-4 text-sm">
@@ -2095,47 +2202,33 @@ export function renderFindingDrawer(finding: Finding): string {
 // Trace Selection Renderer
 // ============================================
 
-export function renderTraceWaterfall(traceId: string): string {
-  const mockData: Record<string, TraceWaterfallSpan[]> = {
-    '01J9TEST1': [
-      { name: 'HTTP Request', start: 0, duration: 45, type: 'network', status: 'success', spanId: 'span-1' },
-      { name: 'Auth Check', start: 45, duration: 12, type: 'compute', status: 'success', spanId: 'span-2' },
-      { name: 'Policy Evaluation', start: 57, duration: 89, type: 'compute', status: 'success', spanId: 'span-3' },
-      { name: 'Tool Execution', start: 146, duration: 67, type: 'external', status: 'success', spanId: 'span-4' },
-      { name: 'Response Build', start: 213, duration: 32, type: 'compute', status: 'success', spanId: 'span-5' },
-    ],
-    '01J9TEST2': [
-      { name: 'HTTP Request', start: 0, duration: 38, type: 'network', status: 'success', spanId: 'span-1' },
-      { name: 'Identity Resolution', start: 38, duration: 45, type: 'compute', status: 'success', spanId: 'span-2' },
-      { name: 'Model Inference', start: 83, duration: 78, type: 'external', status: 'success', spanId: 'span-3' },
-      { name: 'Response Build', start: 161, duration: 28, type: 'compute', status: 'success', spanId: 'span-4' },
-    ],
-    '01J9TEST3': [
-      { name: 'HTTP Request', start: 0, duration: 52, type: 'network', status: 'success', spanId: 'span-1' },
-      { name: 'Auth Check', start: 52, duration: 15, type: 'compute', status: 'success', spanId: 'span-2' },
-      { name: 'Policy Evaluation', start: 67, duration: 234, type: 'compute', status: 'error', spanId: 'span-3' },
-      { name: 'Tool Execution', start: 301, duration: 189, type: 'external', status: 'timeout', spanId: 'span-4' },
-      { name: 'Error Handling', start: 490, duration: 22, type: 'compute', status: 'success', spanId: 'span-5' },
-    ],
-  };
-  
-  const data = mockData[traceId] || mockData['01J9TEST1'];
-  const maxTime = Math.max(...data.map(d => d.start + d.duration));
+export function renderTraceWaterfall(spans: RealTraceSpan[]): string {
+  if (spans.length === 0) {
+    return `<p class="text-text-muted">No spans recorded for this trace</p>`;
+  }
+  const originMs = new Date(spans[0]!.start_time).getTime();
+  const bars = spans.map(s => ({
+    name: s.name,
+    start: new Date(s.start_time).getTime() - originMs,
+    duration: s.duration_ms,
+    status: s.status,
+  }));
+  const maxTime = Math.max(...bars.map(b => b.start + b.duration), 1);
   const scale = 500 / maxTime;
-  
+
   return `
     <div class="space-y-3">
-      ${data.map((span) => `
+      ${bars.map((span) => `
         <div>
           <div class="flex items-center gap-2 mb-1">
-            <span class="w-3 h-3 rounded ${span.type === 'network' ? 'bg-blue-500' : span.type === 'compute' ? 'bg-primary' : span.type === 'external' ? 'bg-accent' : span.type === 'database' ? 'bg-purple-500' : 'bg-green-500'}"></span>
+            <span class="w-3 h-3 rounded ${span.status === 'error' ? 'bg-danger' : 'bg-primary'}"></span>
             <span class="text-sm font-medium text-text-primary">${span.name}</span>
             <span class="text-xs font-mono text-text-muted ml-auto">${span.duration}ms</span>
-            <span class="status-pill ${span.status === 'success' ? 'status-active' : span.status === 'error' ? 'status-danger' : 'status-warning'} text-[10px]">${span.status}</span>
+            <span class="status-pill ${span.status === 'success' ? 'status-active' : 'status-danger'} text-[10px]">${span.status}</span>
           </div>
           <div class="h-4 bg-white/10 rounded-full overflow-hidden">
-            <div class="waterfall-bar ${span.type === 'network' ? 'bg-blue-500' : span.type === 'compute' ? 'bg-primary' : span.type === 'external' ? 'bg-accent' : span.type === 'database' ? 'bg-purple-500' : 'bg-green-500'}" 
-                 style="width: ${span.duration * scale}px; margin-left: ${span.start * scale}px; border-radius: 0 4px 4px 0;"></div>
+            <div class="waterfall-bar ${span.status === 'error' ? 'bg-danger' : 'bg-primary'}"
+                 style="width: ${Math.max(span.duration * scale, 2)}px; margin-left: ${span.start * scale}px; border-radius: 0 4px 4px 0;"></div>
           </div>
         </div>
       `).join('')}
@@ -2143,24 +2236,20 @@ export function renderTraceWaterfall(traceId: string): string {
   `;
 }
 
-export function renderTracePayload(traceId: string): string {
-  const mockData: Record<string, TraceWaterfallSpan[]> = {
-    '01J9TEST1': [
-      { name: 'HTTP Request', start: 0, duration: 45, type: 'network', status: 'success', spanId: 'span-1' },
-      { name: 'Auth Check', start: 45, duration: 12, type: 'compute', status: 'success', spanId: 'span-2' },
-      { name: 'Policy Evaluation', start: 57, duration: 89, type: 'compute', status: 'success', spanId: 'span-3' },
-      { name: 'Tool Execution', start: 146, duration: 67, type: 'external', status: 'success', spanId: 'span-4' },
-      { name: 'Response Build', start: 213, duration: 32, type: 'compute', status: 'success', spanId: 'span-5' },
-    ],
-  };
-  
-  const data = mockData[traceId] || mockData['01J9TEST1'];
-  
+export function renderTracePayload(traceId: string, spans: RealTraceSpan[]): string {
   return `
     <pre class="text-green-400"><code>${highlightJSON(formatJSONForDisplay({
       traceId,
-      timestamp: new Date().toISOString(),
-      spans: data.map((d, i) => ({ ...d, spanId: `span-${i+1}` }))
+      spans: spans.map(s => ({
+        spanId: s.span_id,
+        parentSpanId: s.parent_span_id,
+        name: s.name,
+        platform: s.platform,
+        status: s.status,
+        startTime: s.start_time,
+        durationMs: s.duration_ms,
+        attributes: s.attributes,
+      })),
     }))}</code></pre>
   `;
 }
@@ -3244,9 +3333,9 @@ export function renderEvals(selectedThresholdModelName: string = 'Gemini 2.5 Fla
         <div>
           <div class="flex items-center gap-2">
             <h2 class="text-xl font-bold text-text-primary tracking-tight">Control Pane Evals & Model Benchmarks</h2>
-            <span class="status-pill status-active text-[10px] font-mono">AUTOMATED HARNESS</span>
+            <span class="status-pill status-inactive text-xs" title="Illustrative scenario results; the automated harness described here doesn't run yet">DEMO DATA</span>
           </div>
-          <p class="text-xs text-text-muted mt-1">Continuous evaluation suite validating 15 test suites and 144 assertion vectors across all gateways</p>
+          <p class="text-xs text-text-muted mt-1">Sample of what a continuous evaluation suite (test suites, assertion vectors across gateways) would surface — not yet wired to a real harness</p>
         </div>
 
         <div class="flex flex-wrap items-center gap-3">
@@ -4604,9 +4693,10 @@ export function renderTopologyMap(): string {
                 <span class="w-2 h-2 rounded-full ${bottleneckCount > 0 ? 'bg-danger animate-pulse' : 'bg-accent'}"></span>
                 ${bottleneckCount > 0 ? `${bottleneckCount} BOTTLENECKS IDENTIFIED` : 'NOMINAL REQUEST CHAINS'}
               </span>
+              <span class="status-pill status-inactive text-xs" title="Illustrative reference topology; not derived from live traffic or the real request chains in Observability &rarr; Traces">DEMO DATA</span>
             </div>
             <p class="text-xs text-text-muted mt-1 max-w-2xl">
-              Real-time interactive node graph visualizing connections across <strong>Upstream Clients</strong>, <strong>Agent Fleet</strong>, <strong>AI Gateways</strong>, <strong>LLM APIs</strong>, and <strong>Databases</strong> to pinpoint tail latency, error spikes, and backpressure bottlenecks.
+              Illustrative node graph showing connections across <strong>Upstream Clients</strong>, <strong>Agent Fleet</strong>, <strong>AI Gateways</strong>, <strong>LLM APIs</strong>, and <strong>Databases</strong> to pinpoint tail latency, error spikes, and backpressure bottlenecks. For real request chains, see Observability &rarr; Traces.
             </p>
           </div>
 
@@ -4864,7 +4954,7 @@ export function renderTopologyMap(): string {
                       <!-- Header Row: Icon + Name -->
                       <g transform="translate(8, 8)">
                         <!-- Type Icon -->
-                        <svg class="w-4 h-4" style="color: ${borderStroke};" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <svg width="14" height="14" class="w-4 h-4 icons-class" style="color: ${borderStroke};" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                           ${getNodeTypeIcon(node.type)}
                         </svg>
 

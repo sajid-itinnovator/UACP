@@ -9,6 +9,9 @@ import {
   fetchLitellmHealth,
   fetchConfiguredGateways,
   addGateway,
+  fetchTraces,
+  fetchTraceSpans,
+  fetchServiceMetrics,
   checkServiceHealth,
   globalSearch,
 } from './api.js';
@@ -106,7 +109,7 @@ declare global {
     openEntryDrawer: (entryId: string) => void;
     openFindingDrawer: (findingId: string) => void;
     openEvidenceDrawer: (eventId: string) => void;
-    selectTrace: (traceId: string) => void;
+    selectTrace: (traceId: string) => Promise<void>;
     compilePolicy: () => void;
     pushPolicy: () => void;
     runEvalSuite: () => void;
@@ -507,23 +510,27 @@ function openEvidenceDrawer(eventId: string): void {
 // Trace Selection
 // ============================================
 
-function selectTrace(traceId: string): void {
+async function selectTrace(traceId: string): Promise<void> {
   document.querySelectorAll('.trace-row').forEach(r => r.classList.remove('selected'));
   const selectedRow = document.querySelector(`[data-trace="${traceId}"]`);
   selectedRow?.classList.add('selected');
-  
+
   updateState({ selectedTraceId: traceId });
-  
-  // Render waterfall
+
   const waterfallContent = document.getElementById('waterfall-content');
-  if (waterfallContent) {
-    waterfallContent.innerHTML = renderTraceWaterfall(traceId);
-  }
-  
-  // Render payload
   const payloadView = document.getElementById('payload-view');
-  if (payloadView) {
-    payloadView.innerHTML = renderTracePayload(traceId);
+  if (waterfallContent) waterfallContent.innerHTML = '<p class="text-text-muted">Loading spans...</p>';
+  if (payloadView) payloadView.innerHTML = '';
+
+  try {
+    const spans = await fetchTraceSpans(traceId);
+    if (getState().selectedTraceId !== traceId) return; // superseded by a newer selection
+
+    if (waterfallContent) waterfallContent.innerHTML = renderTraceWaterfall(spans);
+    if (payloadView) payloadView.innerHTML = renderTracePayload(traceId, spans);
+  } catch (error) {
+    console.error(`Failed to load spans for trace ${traceId}:`, error);
+    if (waterfallContent) waterfallContent.innerHTML = '<p class="text-danger">Failed to load spans</p>';
   }
 }
 
@@ -764,7 +771,7 @@ function updateConnectionUI(status: 'connected' | 'degraded' | 'disconnected' | 
 
 async function loadAllData(): Promise<void> {
   try {
-    const [entries, findings, blindSpots, coverage, deployments, evidenceRecords, llmHealth, configuredGateways] = await Promise.allSettled([
+    const [entries, findings, blindSpots, coverage, deployments, evidenceRecords, llmHealth, configuredGateways, traces, serviceMetrics] = await Promise.allSettled([
       fetchRegistryEntries(),
       fetchFindings(),
       fetchBlindSpots(),
@@ -773,6 +780,8 @@ async function loadAllData(): Promise<void> {
       fetchEvidenceRecords(),
       fetchLitellmHealth(),
       fetchConfiguredGateways(),
+      fetchTraces(),
+      fetchServiceMetrics(),
     ]);
 
     // Load evidence chains
@@ -798,12 +807,14 @@ async function loadAllData(): Promise<void> {
       evidenceRecords: evidenceRecords.status === 'fulfilled' ? evidenceRecords.value : [],
       llmHealth: llmHealth.status === 'fulfilled' ? llmHealth.value : null,
       configuredGateways: configuredGateways.status === 'fulfilled' ? configuredGateways.value : [],
+      traces: traces.status === 'fulfilled' ? traces.value : [],
+      serviceMetrics: serviceMetrics.status === 'fulfilled' ? serviceMetrics.value : {},
       loading: { registry: false, policy: false, evidence: false, coverage: false }
     });
-    
+
     // Re-render current page if it needs data
     const { currentPage } = getState();
-    if (['command-center', 'registry', 'gateway-registry', 'policy', 'security'].includes(currentPage)) {
+    if (['command-center', 'registry', 'gateway-registry', 'policy', 'security', 'observability'].includes(currentPage)) {
       renderPage(currentPage);
     }
   } catch (error) {
@@ -825,7 +836,7 @@ async function refreshData(): Promise<void> {
     fetchConfiguredGateways,
   } = await import('./api.js');
 
-  const [entries, findings, blindSpots, coverage, deployments, evidenceRecords, llmHealth, configuredGateways] = await Promise.allSettled([
+  const [entries, findings, blindSpots, coverage, deployments, evidenceRecords, llmHealth, configuredGateways, traces, serviceMetrics] = await Promise.allSettled([
     fetchRegistryEntries(false),
     fetchFindings(false),
     fetchBlindSpots(false),
@@ -834,6 +845,8 @@ async function refreshData(): Promise<void> {
     fetchEvidenceRecords(),
     fetchLitellmHealth(),
     fetchConfiguredGateways(),
+    fetchTraces(),
+    fetchServiceMetrics(),
   ]);
 
   // Refresh evidence
@@ -859,8 +872,10 @@ async function refreshData(): Promise<void> {
     evidenceRecords: evidenceRecords.status === 'fulfilled' ? evidenceRecords.value : [],
     llmHealth: llmHealth.status === 'fulfilled' ? llmHealth.value : null,
     configuredGateways: configuredGateways.status === 'fulfilled' ? configuredGateways.value : [],
+    traces: traces.status === 'fulfilled' ? traces.value : [],
+    serviceMetrics: serviceMetrics.status === 'fulfilled' ? serviceMetrics.value : {},
   });
-  
+
   // Re-render current page
   const { currentPage } = getState();
   renderPage(currentPage);

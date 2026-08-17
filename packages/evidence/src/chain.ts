@@ -38,6 +38,26 @@ function sha256Hex(input: string): string {
   return createHash("sha256").update(input, "utf8").digest("hex");
 }
 
+// A bytea column read back through a real pg.Pool arrives as a Buffer. Read
+// back through the pglite HTTP bridge (packages/shared/src/dbServer.ts), it
+// crosses a JSON.stringify/parse boundary first — Buffer's JSON form is
+// {type:"Buffer",data:[...]}, which JSON.parse does NOT revive into a real
+// Buffer, so a raw `.toString("hex")` on it silently returns
+// "[object Object]" instead of the hash. Handle both shapes so the chain
+// works the same regardless of which pool implementation is behind getPool().
+function hashBufferToHex(value: unknown): string {
+  if (Buffer.isBuffer(value)) return value.toString("hex");
+  if (value instanceof Uint8Array) return Buffer.from(value).toString("hex");
+  if (
+    value && typeof value === "object" &&
+    (value as { type?: unknown }).type === "Buffer" &&
+    Array.isArray((value as { data?: unknown }).data)
+  ) {
+    return Buffer.from((value as { data: number[] }).data).toString("hex");
+  }
+  throw new Error(`Unexpected bytea value shape from pool: ${JSON.stringify(value)}`);
+}
+
 /** Genesis hash for a platform partition with no records yet. */
 export function genesisHash(platform: string): string {
   return sha256Hex(platform);
@@ -81,7 +101,7 @@ function computeHash(
 
 interface HeadRow {
   seq: string; // bigint comes back as string from pg by default
-  hash: Buffer;
+  hash: unknown; // Buffer via pg.Pool; {type:"Buffer",data:[...]} via the HTTP pool — see hashBufferToHex
 }
 
 /**
@@ -111,7 +131,7 @@ export async function appendEvidence(
     );
 
     const head = rows[0];
-    const prevHash = head ? head.hash.toString("hex") : genesisHash(input.platform);
+    const prevHash = head ? hashBufferToHex(head.hash) : genesisHash(input.platform);
     const seq = head ? BigInt(head.seq) + 1n : 1n;
     const hash = computeHash(input, seq, prevHash);
 
@@ -171,8 +191,8 @@ interface EvidenceRow {
   body: Record<string, unknown>;
   link_confidence: string;
   seq: string;
-  prev_hash: Buffer;
-  hash: Buffer;
+  prev_hash: unknown; // see hashBufferToHex
+  hash: unknown; // see hashBufferToHex
 }
 
 /**
@@ -221,7 +241,7 @@ export async function verifyChain(pool: Pool, platform: string): Promise<ChainVe
       linkConfidence: Number(row.link_confidence),
     };
 
-    const storedPrevHash = row.prev_hash.toString("hex");
+    const storedPrevHash = hashBufferToHex(row.prev_hash);
     if (storedPrevHash !== expectedPrevHash) {
       return {
         valid: false,
@@ -232,7 +252,7 @@ export async function verifyChain(pool: Pool, platform: string): Promise<ChainVe
     }
 
     const recomputedHash = computeHash(input, seq, storedPrevHash);
-    const storedHash = row.hash.toString("hex");
+    const storedHash = hashBufferToHex(row.hash);
     if (recomputedHash !== storedHash) {
       return {
         valid: false,

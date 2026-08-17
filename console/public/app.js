@@ -89,6 +89,8 @@ function setupEventListeners() {
 
 function toggleMobileMenu() {
   const isOpen = sidebar.classList.toggle('-translate-x-full');
+  sidebar.classList.remove('hidden');
+  sidebar.classList.remove('-translate-x-full');
   sidebarOverlay.classList.toggle('hidden');
   sidebarOverlay.setAttribute('aria-hidden', !isOpen);
 }

@@ -17,6 +17,8 @@ import type {
   TimeSeriesPoint,
   LlmHealth,
   GatewayHealth,
+  TraceSummary,
+  ProcessMetrics,
 } from './types.js';
 
 export interface AppState {
@@ -30,7 +32,9 @@ export interface AppState {
   evidenceRecords: EvidenceRecord[];
   llmHealth: LlmHealth | null;
   configuredGateways: GatewayHealth[];
-  
+  traces: TraceSummary[];
+  serviceMetrics: Record<string, ProcessMetrics | null>;
+
   // UI State
   currentPage: string;
   sidebarOpen: boolean;
@@ -88,6 +92,8 @@ export const initialState: AppState = {
   evidenceRecords: [],
   llmHealth: null,
   configuredGateways: [],
+  traces: [],
+  serviceMetrics: {},
 
   currentPage: 'command-center',
   sidebarOpen: false,

@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { appendEvidence } from "@uacp/evidence";
-import { getPool, uuidv7 } from "@uacp/shared";
+import { getPool, uuidv7, getProcessMetrics } from "@uacp/shared";
 
 const port = Number(process.env.PORT ?? 3003);
 
@@ -40,6 +40,7 @@ async function hasActiveDelegation(call: ToolCall): Promise<boolean> {
 const server = createServer(async (request, response) => {
   response.setHeader("Access-Control-Allow-Origin", "*");
   if (request.method === "GET" && request.url === "/health") return json(response, 200, { status: "ok" });
+  if (request.method === "GET" && request.url === "/v1/metrics") return json(response, 200, await getProcessMetrics());
   if (request.method !== "POST" || request.url !== "/v1/tool-calls") return json(response, 404, { error: "Not found" });
   try {
     const call = await body(request);

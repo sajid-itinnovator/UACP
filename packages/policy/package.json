@@ -4,7 +4,7 @@
   "main": "./src/index.js",
   "types": "./src/index.ts",
   "dependencies": {
-    "@uacp/shared": "file:../shared",
+    "@uacp/shared": "*",
     "pg": "^8.13.1"
   },
   "devDependencies": {

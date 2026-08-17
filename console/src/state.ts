@@ -65,10 +65,21 @@ export interface AppState {
   // Toasts
   toasts: Toast[];
   
+  // Observability State (OpenObserve Matrix)
+  observabilityTab: 'dashboards' | 'logs' | 'traces' | 'llm' | 'alerts' | 'integrity';
+  observabilityQuery: string;
+  observabilityTimeRange: string;
+  selectedModelIntegrityId: string | null;
+
   // Selected items
   selectedTraceId: string | null;
   selectedEntryId: string | null;
   selectedFindingId: string | null;
+  selectedTopologyNodeId: string | null;
+  topologyDrawerOpenNodeId: string | null;
+  topologyFilterType: string;
+  topologyOnlyBottlenecks: boolean;
+  topologySimulatedSurge: boolean;
 }
 
 export const initialState: AppState = {
@@ -92,6 +103,17 @@ export const initialState: AppState = {
   searchQuery: '',
   searchResults: [],
   showSearchResults: false,
+
+  selectedTopologyNodeId: 'gw-bedrock-proxy',
+  topologyDrawerOpenNodeId: null,
+  topologyFilterType: 'ALL',
+  topologyOnlyBottlenecks: false,
+  topologySimulatedSurge: false,
+
+  observabilityTab: 'dashboards',
+  observabilityQuery: '',
+  observabilityTimeRange: '1h',
+  selectedModelIntegrityId: 'model-claude-35-sonnet',
   
   serviceHealth: {
     registry: 'checking',

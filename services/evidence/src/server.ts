@@ -3,16 +3,14 @@ import { createServer, type IncomingMessage } from "node:http";
 import { appendEvidence, verifyChain } from "../../../packages/evidence/src/chain.js";
 import { genesisHash } from "../../../packages/evidence/src/chain.js";
 import type { EvidenceRecordInput } from "../../../packages/evidence/src/chain.js";
-import { Pool } from "pg";
+import { getPool } from "../../../packages/shared/src/index.js";
 import { createHash } from "node:crypto";
 import { getProcessMetrics } from "@uacp/shared";
 
 const PORT = process.env.PORT || 3002;
 
-// Initialize database connection pool
-const pool = new Pool({ 
-  connectionString: process.env.DATABASE_URL || "postgres://uacp:uacp_dev@localhost:5432/uacp_demo" 
-});
+// Initialize database connection pool using shared pool fallback
+const pool = getPool();
 
 // Helper to parse JSON body
 function parseJsonBody(request: IncomingMessage): Promise<unknown> {
@@ -100,7 +98,7 @@ const server = createServer(async (request, response) => {
     }
   }
 
-  if (request.method === "GET" && request.url?.startsWith("/query")) {
+  if (request.method === "GET" && (request.url?.startsWith("/query") || request.url?.startsWith("/v1/evidence"))) {
     try {
       const url = new URL(request.url, `http://${request.headers.host}`);
       const dataClass = url.searchParams.get("dataClass");

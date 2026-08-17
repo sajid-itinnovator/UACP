@@ -13,13 +13,13 @@
     "start": "tsx src/server.ts"
   },
   "dependencies": {
-    "@uacp/adapter-bedrock": "file:../../adapters/bedrock",
-    "@uacp/adapter-copilot-studio": "file:../../adapters/copilot-studio",
-    "@uacp/adapter-foundry": "file:../../adapters/foundry",
-    "@uacp/adapter-litellm": "file:../../adapters/litellm",
-    "@uacp/adapter-framework": "file:../../adapters/framework",
-    "@uacp/identity-correlation": "file:../../packages/identity-correlation",
-    "@uacp/shared": "file:../../packages/shared",
+    "@uacp/adapter-bedrock": "*",
+    "@uacp/adapter-copilot-studio": "*",
+    "@uacp/adapter-foundry": "*",
+    "@uacp/adapter-litellm": "*",
+    "@uacp/adapter-framework": "*",
+    "@uacp/identity-correlation": "*",
+    "@uacp/shared": "*",
     "pg": "^8.13.1"
   },
   "devDependencies": {

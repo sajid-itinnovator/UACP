@@ -10,6 +10,11 @@
     "start": "tsx src/server.ts",
     "typecheck": "tsc --noEmit"
   },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.2.16",
+    "@uacp/shared": "*",
+    "react-is": "^19.2.8"
+  },
   "devDependencies": {
     "@types/node": "^20.19.43",
     "@types/ws": "^8.18.1",

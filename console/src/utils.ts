@@ -73,6 +73,7 @@ export function getStatusPillClass(state: string): string {
   const classes: Record<string, string> = {
     ACTIVE: 'status-active',
     APPROVED: 'status-active',
+    PROPOSED: 'status-pending',
     DEPRECATED: 'status-warning',
     RETIRED: 'status-inactive',
     PENDING_REVIEW: 'status-pending',

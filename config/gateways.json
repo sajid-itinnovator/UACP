@@ -6,7 +6,47 @@
       "type": "openai-compatible",
       "baseUrl": "http://host.docker.internal:4000",
       "apiKeyEnv": "LITELLM_API_KEY",
-      "defaultModel": "local-qwen"
+      "defaultModel": "ollama/qwen2.5-coder:1.5b"
+    },
+    {
+      "id": "groq",
+      "displayName": "Groq",
+      "type": "openai-compatible",
+      "baseUrl": "https://api.groq.com/openai",
+      "apiKeyEnv": "GROQ_API_KEY",
+      "defaultModel": "openai/gpt-oss-120b"
+    },
+    {
+      "id": "openrouter",
+      "displayName": "OpenRouter",
+      "type": "openai-compatible",
+      "baseUrl": "https://openrouter.ai/api",
+      "apiKeyEnv": "OPENROUTER_API_KEY",
+      "defaultModel": "openai/gpt-oss-20b:free"
+    },
+    {
+      "id": "gemini",
+      "displayName": "Google Gemini",
+      "type": "openai-compatible",
+      "baseUrl": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "apiKeyEnv": "GEMINI_API_KEY",
+      "defaultModel": "gemini-flash-latest"
+    },
+    {
+      "id": "dify",
+      "displayName": "Dify AI (local)",
+      "type": "dify",
+      "baseUrl": "http://host.docker.internal:5001",
+      "apiKeyEnv": "DIFY_API_KEY",
+      "defaultModel": "dify-app"
+    },
+    {
+      "id": "flowise",
+      "displayName": "FlowiseAI (local)",
+      "type": "flowise",
+      "baseUrl": "http://host.docker.internal:4001",
+      "apiKeyEnv": "FLOWISE_API_KEY",
+      "defaultModel": ""
     }
   ]
 }

@@ -8,8 +8,8 @@ export interface RegistryEntry {
   platform: string;
   owner_principal: string | null;
   risk_tier: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL' | null;
-  lifecycle_state: 'ACTIVE' | 'APPROVED' | 'DEPRECATED' | 'RETIRED' | 'PENDING_REVIEW';
-  origin: 'LIVE' | 'IMPORTED' | 'MANUAL';
+  lifecycle_state: 'ACTIVE' | 'APPROVED' | 'PROPOSED' | 'DEPRECATED' | 'RETIRED' | 'PENDING_REVIEW';
+  origin: 'DISCOVERED' | 'SUBMITTED';
   data_classes: string[];
   principal_id: string | null;
   business_owner: string | null;

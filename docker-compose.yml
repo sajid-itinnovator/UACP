@@ -133,6 +133,11 @@ services:
       PORT: 3007
       DATABASE_URL: postgres://uacp:uacp_dev@postgres:5432/uacp_demo
       LITELLM_API_KEY: sk-1234
+      GROQ_API_KEY: ${GROQ_API_KEY}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY}
+      GEMINI_API_KEY: ${GEMINI_API_KEY}
+      DIFY_API_KEY: ${DIFY_API_KEY}
+      FLOWISE_API_KEY: ${FLOWISE_API_KEY}
     depends_on:
       postgres:
         condition: service_healthy

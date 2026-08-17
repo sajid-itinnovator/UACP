@@ -362,6 +362,7 @@ export function renderRegistry(): string {
           >
             ${p.charAt(0).toUpperCase() + p.slice(1)}
             <span class="ml-2 px-2 py-0.5 text-xs rounded-full bg-white/60">${byPlatform[p].length}</span>
+            ${isSimulatedPlatform(p) ? `<span class="ml-1.5 status-pill status-inactive text-[9px]" title="Simulated discovery, not a real cloud account">DEMO</span>` : ''}
           </button>
         `).join('')}
       </div>
@@ -372,6 +373,16 @@ export function renderRegistry(): string {
       </div>
     </div>
   `;
+}
+
+// Bedrock, Foundry, and Copilot Studio are simulated discovery adapters —
+// their inventory is illustrative, not derived from a real cloud account.
+// litellm/groq/openrouter/gemini/dify/flowise are real, governed gateways
+// (see config/gateways.json and services/model-gateway).
+const SIMULATED_PLATFORMS = new Set(['bedrock', 'foundry', 'copilot-studio']);
+
+function isSimulatedPlatform(platform: string): boolean {
+  return SIMULATED_PLATFORMS.has(platform);
 }
 
 function renderRegistryCards(entries: RegistryEntry[]): string {
@@ -397,7 +408,10 @@ function renderRegistryCards(entries: RegistryEntry[]): string {
       <button class="node-card p-4 h-full flex flex-col card-hover" onclick="openEntryDrawer('${e.entry_id}')">
         <div class="flex items-start justify-between mb-3">
           <span class="platform-icon ${platformClass} text-white">${emoji}</span>
-          <span class="status-pill ${getStatusPillClass(e.lifecycle_state)} text-xs">${getStatusPillLabel(e.lifecycle_state)}</span>
+          <div class="flex items-center gap-1.5">
+            ${isSimulatedPlatform(e.platform) ? `<span class="status-pill status-inactive text-[10px]" title="Simulated discovery — illustrative inventory, not a real cloud account">DEMO</span>` : ''}
+            <span class="status-pill ${getStatusPillClass(e.lifecycle_state)} text-xs">${getStatusPillLabel(e.lifecycle_state)}</span>
+          </div>
         </div>
         <h4 class="font-semibold text-text-primary mb-1 truncate">${truncate(e.display_name, 30)}</h4>
         <p class="text-xs text-text-muted mb-3">${e.kind} • ${e.platform}</p>
@@ -1290,7 +1304,11 @@ export function renderEntryDrawer(entry: RegistryEntry): string {
         <span class="status-pill status-info">${entry.kind}</span>
         <span class="status-pill status-info">${entry.platform}</span>
         ${entry.risk_tier ? `<span class="status-pill ${getStatusPillClass(entry.risk_tier)}">${entry.risk_tier}</span>` : ''}
-        ${entry.origin ? `<span class="status-pill status-info">${entry.origin}</span>` : ''}
+        ${isSimulatedPlatform(entry.platform)
+          ? `<span class="status-pill status-inactive" title="Simulated discovery — illustrative inventory, not a real cloud account">DEMO DATA</span>`
+          : entry.origin === 'SUBMITTED'
+            ? `<span class="status-pill status-active" title="Self-registered by a real, governed gateway">REAL GATEWAY</span>`
+            : entry.origin ? `<span class="status-pill status-info">${entry.origin}</span>` : ''}
       </div>
       
       <div class="grid grid-cols-2 gap-4 text-sm">
